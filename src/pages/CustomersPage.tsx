@@ -41,6 +41,7 @@ import { isUuid } from "@/utils/entityIds";
 import { downloadCsvFile, exportFilename } from "@/utils/csvExport";
 import { resolveFullAddress } from "@/utils/format";
 import { readOrderCoolerIds } from "@/utils/orderDetail";
+import { paginatedListTotal } from "@/utils/listCounts";
 
 const COMPLETED_ORDER_STATUSES = [
   "delivered",
@@ -1201,6 +1202,21 @@ export default function CustomersPage() {
   const active = visibleCustomers.filter((customer) => !customer.blocked);
   const inactive = visibleCustomers.filter((customer) => customer.blocked);
 
+  const clientFiltersActive = Boolean(zipFilter || orderCountFilter);
+  const serverPagedList = apiConfigured && !clientFiltersActive;
+  const activeCount = paginatedListTotal(
+    serverPagedList,
+    total,
+    active.length,
+    inactive.length,
+  );
+  const inactiveCount = paginatedListTotal(
+    serverPagedList,
+    total,
+    inactive.length,
+    active.length,
+  );
+
   return (
     <div className="relative flex h-full min-h-0 flex-col overflow-hidden bg-[#FAFAFA]">
       <Header
@@ -1318,7 +1334,7 @@ export default function CustomersPage() {
                 <h2 className="mb-3 text-[15px] font-semibold text-[#111118]">
                   Active{" "}
                   <span className="font-semibold text-[#6B7180]">
-                    ({active.length})
+                    ({activeCount})
                   </span>
                 </h2>
                 <CustomerTable
@@ -1339,7 +1355,7 @@ export default function CustomersPage() {
                 <h2 className="mb-3 text-[15px] font-semibold text-[#111118]">
                   Inactive{" "}
                   <span className="font-semibold text-[#6B7180]">
-                    ({inactive.length})
+                    ({inactiveCount})
                   </span>
                 </h2>
                 <CustomerTable
