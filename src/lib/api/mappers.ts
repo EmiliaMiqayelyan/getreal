@@ -899,6 +899,53 @@ function readScheduledFor(rule: ApiNotificationRule): string | null {
   return null;
 }
 
+function readIsoTimestamp(value: unknown): string | null {
+  if (typeof value === "string" && value.trim()) {
+    const parsed = new Date(value.trim());
+    return Number.isNaN(parsed.getTime()) ? null : value.trim();
+  }
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return value.toISOString();
+  }
+  return null;
+}
+
+/** Prefer an explicit last-sent field; fall back to schedule `updatedAt` once sent. */
+function readLastSentAt(rule: ApiNotificationRule): string | null {
+  const record = rule as ApiNotificationRule & Record<string, unknown>;
+  for (const key of [
+    "lastSentAt",
+    "last_sent_at",
+    "sentAt",
+    "sent_at",
+  ] as const) {
+    const direct = readIsoTimestamp(record[key]);
+    if (direct) return direct;
+  }
+
+  const nested =
+    record.scheduledNotification ??
+    record.scheduled_notification ??
+    record.linkedScheduledNotification;
+  if (nested && typeof nested === "object" && !Array.isArray(nested)) {
+    const schedule = nested as Record<string, unknown>;
+    const nestedSent =
+      readIsoTimestamp(schedule.lastSentAt) ||
+      readIsoTimestamp(schedule.last_sent_at) ||
+      readIsoTimestamp(schedule.sentAt) ||
+      readIsoTimestamp(schedule.sent_at);
+    if (nestedSent) return nestedSent;
+    if (schedule.isSent === true || rule.isSent === true) {
+      const updated =
+        readIsoTimestamp(schedule.updatedAt) ||
+        readIsoTimestamp(schedule.updated_at);
+      if (updated) return updated;
+    }
+  }
+
+  return null;
+}
+
 function readCategory(rule: ApiNotificationRule): PushNotification["category"] {
   const value = ruleText(rule, "category");
   switch (value) {
@@ -1021,6 +1068,7 @@ export function mapApiNotificationRule(
     weekday: readWeekday(rule),
     scheduledFor: readScheduledFor(rule),
     isSent: rule.isSent === true,
+    lastSentAt: readLastSentAt(rule),
     category: readCategory(rule),
   };
 }

@@ -439,6 +439,11 @@ export type ApiNotificationRule = {
   /** ISO datetime when the one-time broadcast should send. */
   scheduledFor?: string | null;
   isSent?: boolean;
+  /** ISO datetime of the most recent send. */
+  lastSentAt?: string | null;
+  last_sent_at?: string | null;
+  sentAt?: string | null;
+  sent_at?: string | null;
   scheduledNotificationId?: string | null;
   createdAt?: string;
   updatedAt?: string;

@@ -44,7 +44,7 @@ import { floatingMenuStyle } from "@/utils/floatingMenu";
 const LINK_BLUE = "#3B82F6";
 
 const NOTIFICATION_COLUMNS =
-  "grid grid-cols-[132px_minmax(140px,0.45fr)_140px_minmax(160px,1fr)_minmax(240px,2fr)_48px] items-center gap-x-4";
+  "grid grid-cols-[120px_minmax(120px,0.4fr)_132px_minmax(140px,0.9fr)_minmax(180px,1.4fr)_148px_48px] items-center gap-x-4";
 
 const PERIOD_UNIT: Record<string, string> = {
   second: "sec",
@@ -189,6 +189,21 @@ function formatScheduledFor(value: string | null | undefined): string {
   if (!value?.trim()) return "One-time";
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return "One-time";
+  return `${parsed.toLocaleString("en-US", {
+    timeZone: NY_TZ,
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  })} ET`;
+}
+
+function formatLastSentAt(value: string | null | undefined): string {
+  if (!value?.trim()) return "—";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "—";
   return `${parsed.toLocaleString("en-US", {
     timeZone: NY_TZ,
     month: "short",
@@ -1029,7 +1044,7 @@ export default function PushNotificationsPage() {
         {loading ? (
           <AppLoader variant="table" label="Loading notifications" />
         ) : (
-          <ScrollTable fill minWidth={1100}>
+          <ScrollTable fill minWidth={1240}>
             <div
               className={cn(
                 NOTIFICATION_COLUMNS,
@@ -1043,6 +1058,7 @@ export default function PushNotificationsPage() {
               <div>Period</div>
               <div>Header / Subject Line</div>
               <div>Content Body</div>
+              <div>Last Sent At</div>
               <div aria-hidden />
             </div>
             {listWindow.visible.map((item, index) => {
@@ -1080,6 +1096,16 @@ export default function PushNotificationsPage() {
                   </div>
                   <div className="min-w-0 text-[13px] leading-5 text-[#111118]">
                     {item.body}
+                  </div>
+                  <div
+                    className="min-w-0 truncate text-[13px] text-[#111118]"
+                    title={
+                      item.lastSentAt
+                        ? formatLastSentAt(item.lastSentAt)
+                        : undefined
+                    }
+                  >
+                    {formatLastSentAt(item.lastSentAt)}
                   </div>
                   {canEditNotification || canDeleteNotification ? (
                     <button
