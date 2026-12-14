@@ -28,12 +28,14 @@ import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { ScrollTable } from "@/components/ui/ScrollTable";
 import { SearchField } from "@/components/ui/SearchField";
-import { MultiSelect, Select } from "@/components/ui/Select";
+import { Select } from "@/components/ui/Select";
+import { Textarea } from "@/components/ui/Textarea";
 import { PINNED_HEADER, TABLE_HEADER } from "@/constants/table";
 import { usePackingHandoff } from "@/context/PackingHandoffContext";
 import { getSessionPermissionNames } from "@/lib/auth";
 import { grantsApiPermissions } from "@/utils/rolePermissions";
 import { useApiFeedback } from "@/hooks/useApiFeedback";
+import { useIsMdUp } from "@/hooks/useMediaQuery";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useFloatingMenu } from "@/hooks/useFloatingMenu";
 import { useLazyWindow } from "@/hooks/useLazyWindow";
@@ -72,6 +74,7 @@ import {
 } from "@/lib/api/mappers";
 import { isUuid } from "@/utils/entityIds";
 import { floatingMenuStyle } from "@/utils/floatingMenu";
+import { readPackingNotes } from "@/utils/orderDetail";
 import {
   deliveryDateIdFromValue,
   formatExpectedDelivery,
@@ -84,6 +87,7 @@ import {
 } from "@/utils/deliveryCalendar";
 import {
   lineAllocation,
+  lineInStockTotal,
   packingLineSummary,
   pickTotal,
   picksFromOrderItem,
@@ -179,25 +183,31 @@ function chosenCoolers(ids: readonly string[] | undefined) {
  * Lines whose cooler, fridge split, or packed state differ from what the
  * server has. Returns an error message instead when a line can't be sent.
  */
+function orderCoolerToken(order: PackOrder) {
+  return chosenCoolers(order.coolerIds)[0] ?? "";
+}
+
 function lineWrites(
   original: PackingLine[],
   next: PackingLine[],
+  order: PackOrder,
   coolerOptions: PackingCoolerOption[],
 ): LineWrite[] | string {
   const writes: LineWrite[] = [];
+  const orderCooler = coolerUuid(orderCoolerToken(order), coolerOptions);
   for (const item of next) {
+    if (!item.packed) continue;
     const base = original.find((entry) => entry.id === item.id);
     const picks = lineAllocation(item);
     const unchanged =
       base?.packed &&
-      sameCoolerIds(chosenCoolers(base.coolerIds), chosenCoolers(item.coolerIds)) &&
       samePicks(lineAllocation(base), picks);
     if (unchanged) continue;
 
     const productId = item.catalogItemId.trim();
-    const coolerId = coolerUuid(chosenCoolers(item.coolerIds)[0] ?? "", coolerOptions);
+    const coolerId = orderCooler;
     if (!isUuid(productId)) return `"${item.name}" has no server product id.`;
-    if (!coolerId) return `"${item.name}" needs a cooler.`;
+    if (!coolerId) return `Select a cooler for this order before packing items.`;
     if (!picks.length) return `"${item.name}" has no fridge selected.`;
     if (pickTotal(picks) !== item.qty) {
       return `"${item.name}" picks must add up to ${item.qty}.`;
@@ -226,40 +236,76 @@ function lineWrites(
  */
 function coolerAssignments(
   items: PackingLine[],
+  order: PackOrder,
   coolerOptions: PackingCoolerOption[],
 ): { coolerId: string; productIds: string[] }[] | string {
-  const groups = new Map<string, string[]>();
-  for (const item of items) {
-    const productId = item.catalogItemId.trim();
-    if (!isUuid(productId)) return `"${item.name}" has no server product id.`;
-    const tokens = chosenCoolers(item.coolerIds);
-    if (!tokens.length) return `"${item.name}" needs a cooler.`;
-    for (const token of tokens) {
-      const coolerId = coolerUuid(token, coolerOptions);
-      if (!coolerId) return `Cooler ${token} has no server id.`;
-      const products = groups.get(coolerId) ?? [];
-      if (!products.includes(productId)) products.push(productId);
-      groups.set(coolerId, products);
-    }
-  }
-  return [...groups.entries()].map(([coolerId, productIds]) => ({
-    coolerId,
-    productIds,
-  }));
+  const token = orderCoolerToken(order);
+  if (!token) return "Select a cooler for this order.";
+  const coolerId = coolerUuid(token, coolerOptions);
+  if (!coolerId) return `Cooler ${token} has no server id.`;
+  const productIds = items
+    .map((item) => item.catalogItemId.trim())
+    .filter((id) => isUuid(id));
+  if (!productIds.length) return "This order has no items to assign.";
+  return [{ coolerId, productIds }];
 }
 
 function coolerAssigned(coolerId: string) {
   return Boolean(coolerId) && coolerId !== COOLER_PLACEHOLDER;
 }
 
-function itemReady(item: PackingLine) {
+function effectiveCoolerLabels(
+  _item: PackingLine,
+  order: PackOrder,
+  _coolerOptions: PackingCoolerOption[],
+) {
+  return chosenCoolers(order.coolerIds);
+}
+
+function itemReady(
+  item: PackingLine,
+  order: PackOrder,
+  coolerOptions: PackingCoolerOption[],
+) {
   const picks = lineAllocation(item);
   return (
     picks.length > 0 &&
     pickTotal(picks) === item.qty &&
-    chosenCoolers(item.coolerIds).length > 0 &&
+    effectiveCoolerLabels(item, order, coolerOptions).length > 0 &&
     item.packed
   );
+}
+
+function maxTakeForLine(item: PackingLine, take: number) {
+  const allocation = lineAllocation(item);
+  const primaryId =
+    allocation[0]?.inventoryRecordId ||
+    item.selected?.inventoryRecordId?.trim() ||
+    "";
+  const option = primaryId
+    ? item.options.find((entry) => entry.inventoryRecordId === primaryId)
+    : undefined;
+  const stockCap =
+    option?.quantity != null ? option.quantity : lineInStockTotal(item);
+  let capped = Math.max(0, Math.min(Math.round(take), item.qty));
+  if (stockCap != null) capped = Math.min(capped, stockCap);
+  return capped;
+}
+
+function mergeHandoffLineDraft(
+  serverLine: PackingLine,
+  draft?: PackingLine,
+): PackingLine {
+  if (!draft || serverLine.packed) {
+    return { ...serverLine, coolerIds: [] };
+  }
+  return {
+    ...serverLine,
+    coolerIds: [],
+    picks: draft.picks?.length ? draft.picks : serverLine.picks,
+    selected: draft.selected ?? serverLine.selected,
+    packed: serverLine.packed,
+  };
 }
 
 function applyHandoff(
@@ -269,23 +315,22 @@ function applyHandoff(
   if (!handoff) return order;
   // Server orders store each line's cooler, lot, and packed flag.
   const serverBacked = Boolean(order.recordId);
+  const draftById = new Map(
+    (handoff.items ?? []).map((item) => [item.id, item]),
+  );
   const items = (
     !serverBacked && handoff.items?.length ? handoff.items : order.items
   ).map((item) => {
-    const legacy = item as PackingLine & { coolerId?: string };
-    const coolerIds = Array.isArray(item.coolerIds)
-      ? chosenCoolers(item.coolerIds)
-      : legacy.coolerId && coolerAssigned(legacy.coolerId)
-        ? [legacy.coolerId]
-        : [];
-    return { ...item, coolerIds };
+    const merged =
+      serverBacked && draftById.size
+        ? mergeHandoffLineDraft(item, draftById.get(item.id))
+        : item;
+    return { ...merged, coolerIds: [] };
   });
   const coolerIds =
-    serverBacked && order.coolerIds.length
-      ? order.coolerIds
-      : handoff.coolerIds?.length
-        ? handoff.coolerIds
-        : order.coolerIds;
+    handoff.coolerIds?.length
+      ? handoff.coolerIds
+      : order.coolerIds;
   return {
     ...order,
     items,
@@ -294,6 +339,7 @@ function applyHandoff(
     packedAt: handoff.coolerReadyAt ?? handoff.packedAt ?? order.packedAt,
     loadedAt: handoff.loadedAt ?? order.loadedAt,
     coolerIds,
+    packingNotes: handoff.packingNotes ?? order.packingNotes,
     packerId:
       handoff.packerId === null
         ? undefined
@@ -304,22 +350,22 @@ function applyHandoff(
         : handoff.packerName || order.packerName,
   };
 }
-function collectCoolerIds(items: PackingLine[]): string[] {
-  return Array.from(
-    new Set(
-      items.flatMap((item) => chosenCoolers(item.coolerIds)),
-    ),
-  );
-}
-
 function isDraftDirty(original: PackOrder, draft: PackOrder): boolean {
   if (original.items.length !== draft.items.length) return true;
+  if (
+    !sameCoolerIds(
+      chosenCoolers(original.coolerIds),
+      chosenCoolers(draft.coolerIds),
+    )
+  ) {
+    return true;
+  }
+  if ((original.packingNotes ?? "") !== (draft.packingNotes ?? "")) return true;
   return draft.items.some((item, index) => {
     const base = original.items[index];
     if (!base) return true;
     return (
       item.packed !== base.packed ||
-      !sameCoolerIds(chosenCoolers(item.coolerIds), chosenCoolers(base.coolerIds)) ||
       !samePicks(lineAllocation(item), lineAllocation(base))
     );
   });
@@ -352,8 +398,12 @@ function SourcePicker({
   const panelRef = useRef<HTMLDivElement>(null);
   const anchorRef = useRef(anchor);
   anchorRef.current = anchor;
+  const panelWidth = Math.min(
+    SOURCE_PANEL_WIDTH,
+    typeof window !== "undefined" ? window.innerWidth - 24 : SOURCE_PANEL_WIDTH,
+  );
   const menuBox = useFloatingMenu(true, anchorRef, panelRef, {
-    width: SOURCE_PANEL_WIDTH,
+    width: panelWidth,
     maxHeight: 420,
   });
 
@@ -465,7 +515,7 @@ function SourcePicker({
     <div
       ref={panelRef}
       role="dialog"
-      aria-label="Distributor / Source"
+      aria-label="Source"
       data-scroll-lock-allow
       className="ui-select-menu fixed z-[80] overflow-x-hidden overflow-y-auto overscroll-contain rounded-[10px] border border-[#00000014] bg-white shadow-[0_12px_32px_rgba(0,0,0,0.14)]"
       style={floatingMenuStyle(menuBox)}
@@ -614,7 +664,6 @@ function mapStandardOrder(
   const coolerIds = orderCoolerTokens(order).map((token) =>
     displayCooler(token, coolerLabels),
   );
-  const lineCooler = coolerIds[0] || COOLER_PLACEHOLDER;
   const items: PackingLine[] = (order.items ?? []).map((line, lineIndex) => {
     const name = line.name || line.itemName || "N/A";
     const match = orderLineOptions(
@@ -645,22 +694,13 @@ function mapStandardOrder(
     const selected = primaryId
       ? match.options.find((option) => option.inventoryRecordId === primaryId)
       : undefined;
-    const savedCooler = line.coolerId?.trim();
-    const savedLabel = savedCooler
-      ? displayCooler(savedCooler, coolerLabels)
-      : "";
     return {
       id: `${code}-${lineIndex + 1}`,
       catalogItemId: line.productId || `cat-${lineIndex + 1}`,
       name,
       category: category === "Items" ? categoryForItem(name) : category,
       qty: line.quantity ?? 0,
-      coolerIds:
-        savedLabel && savedLabel !== COOLER_PLACEHOLDER
-          ? [savedLabel]
-          : lineCooler !== COOLER_PLACEHOLDER
-            ? [lineCooler]
-            : [],
+      coolerIds: [],
       packed: Boolean(line.packed),
       selected,
       picks: picks.length ? picks : undefined,
@@ -688,6 +728,7 @@ function mapStandardOrder(
     packerId: order.packerId ?? undefined,
     packerName,
     coolerIds: coolerIds.filter((id) => id !== COOLER_PLACEHOLDER),
+    packingNotes: readPackingNotes(order),
     items,
   };
 }
@@ -697,6 +738,7 @@ function PackingDetail({
   coolerOptions,
   locked,
   onClose,
+  onSave,
   onReady,
   onPackLine,
   onUnpackLine,
@@ -705,9 +747,11 @@ function PackingDetail({
   coolerOptions: PackingCoolerOption[];
   locked: boolean;
   onClose: () => void;
+  /** Partial save — does not mark cooler ready. */
+  onSave: (order: PackOrder) => boolean | Promise<boolean>;
   onReady: (order: PackOrder) => boolean | Promise<boolean>;
   /** Persist picks and deduct inventory when Item Packed is clicked. */
-  onPackLine?: (item: PackingLine) => Promise<boolean>;
+  onPackLine?: (item: PackingLine, order: PackOrder) => Promise<boolean>;
   /** Restore inventory when a packed line’s fridge split is cleared. */
   onUnpackLine?: (item: PackingLine) => Promise<boolean>;
 }) {
@@ -720,6 +764,18 @@ function PackingDetail({
     id: string;
     anchor: HTMLElement;
   } | null>(null);
+  const mdUp = useIsMdUp();
+
+  useEffect(() => {
+    setDraft(order);
+  }, [
+    order,
+    order.packingStartedAt,
+    order.packedAt,
+    order.coolerIds,
+    order.packingNotes,
+    order.items,
+  ]);
 
   const groups = useMemo(() => {
     const grouped = new Map<string, PackingLine[]>();
@@ -732,7 +788,9 @@ function PackingDetail({
     return [...grouped.entries()];
   }, [draft.items]);
 
-  const allReady = draft.items.every(itemReady);
+  const allReady = draft.items.every((item) =>
+    itemReady(item, draft, coolerOptions),
+  );
 
   function updateItem(id: string, patch: Partial<PackingLine>) {
     setValidationError(null);
@@ -742,6 +800,49 @@ function PackingDetail({
         item.id === id ? { ...item, ...patch } : item,
       ),
     }));
+  }
+
+  function applyMainTake(item: PackingLine, raw: string) {
+    if (locked) return;
+    const allocation = lineAllocation(item);
+    if (allocation.length > 1) return;
+    const primaryId =
+      allocation[0]?.inventoryRecordId ||
+      item.selected?.inventoryRecordId?.trim() ||
+      "";
+    if (!primaryId) return;
+    const parsed = raw.replace(/[^\d]/g, "");
+    const take =
+      parsed === "" ? 0 : maxTakeForLine(item, Number(parsed));
+    const option = item.options.find(
+      (entry) => entry.inventoryRecordId === primaryId,
+    );
+    void clearPackedAllocation(item, {
+      picks: take > 0 ? [{ inventoryRecordId: primaryId, quantity: take }] : [],
+      selected: option ?? item.selected,
+      packed: false,
+    });
+  }
+
+  function takeInputInvalid(item: PackingLine) {
+    const taken = pickTotal(lineAllocation(item));
+    const inStock = lineInStockTotal(item);
+    if (taken > item.qty) return true;
+    if (inStock != null && taken > inStock) return true;
+    const allocation = lineAllocation(item);
+    if (allocation.length === 1) {
+      const option = item.options.find(
+        (entry) => entry.inventoryRecordId === allocation[0]?.inventoryRecordId,
+      );
+      if (
+        option?.quantity != null &&
+        allocation[0] &&
+        allocation[0].quantity > option.quantity
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   function requestClose() {
@@ -755,16 +856,20 @@ function PackingDetail({
 
   async function handleReady() {
     if (saving) return;
-    const incomplete = draft.items.filter((item) => !itemReady(item));
+    const incomplete = draft.items.filter(
+      (item) => !itemReady(item, draft, coolerOptions),
+    );
     if (incomplete.length) {
       const missing = incomplete[0]!;
       const picks = lineAllocation(missing);
       const parts: string[] = [];
-      if (!picks.length) parts.push("distributor/source");
+      if (!picks.length) parts.push("source");
       else if (pickTotal(picks) !== missing.qty) {
-        parts.push(`fridge quantities that add up to ${missing.qty}`);
+        parts.push(`take quantities that add up to ${missing.qty}`);
       }
-      if (!chosenCoolers(missing.coolerIds).length) parts.push("cooler ID");
+      if (!orderCoolerToken(draft)) {
+        parts.push("an order cooler");
+      }
       if (!missing.packed) parts.push("Item Packed");
       setValidationError(
         `Complete all items before Cooler Ready. "${missing.name}" still needs ${parts.join(", ")}.`,
@@ -775,7 +880,7 @@ function PackingDetail({
       return;
     }
 
-    const coolerIds = collectCoolerIds(draft.items);
+    const coolerIds = chosenCoolers(draft.coolerIds);
     setSaving(true);
     const completed = await onReady({
       ...draft,
@@ -791,13 +896,18 @@ function PackingDetail({
     if (locked || packingItemId || saving) return;
     const picks = lineAllocation(item);
     const allocated = pickTotal(picks) === item.qty && picks.length > 0;
-    if (!allocated || !chosenCoolers(item.coolerIds).length) {
+    if (
+      !allocated ||
+      !orderCoolerToken(draft)
+    ) {
       const parts: string[] = [];
-      if (!picks.length) parts.push("distributor/source");
+      if (!picks.length) parts.push("source and take");
       else if (!allocated) {
-        parts.push(`fridge quantities that add up to ${item.qty}`);
+        parts.push(`take that adds up to ${item.qty}`);
       }
-      if (!chosenCoolers(item.coolerIds).length) parts.push("cooler ID");
+      if (!orderCoolerToken(draft)) {
+        parts.push("an order cooler");
+      }
       setValidationError(
         `"${item.name}" still needs ${parts.join(" and ")} before it can be packed.`,
       );
@@ -806,7 +916,7 @@ function PackingDetail({
     if (onPackLine) {
       setPackingItemId(item.id);
       try {
-        const ok = await onPackLine({ ...item, picks, packed: true });
+        const ok = await onPackLine({ ...item, picks, packed: true }, draft);
         if (!ok) return;
       } finally {
         setPackingItemId(null);
@@ -831,14 +941,40 @@ function PackingDetail({
     updateItem(item.id, patch);
   }
 
+  async function handleSave() {
+    if (saving || locked) return;
+    setSaving(true);
+    try {
+      const saved = await onSave({
+        ...draft,
+        coolerIds: chosenCoolers(draft.coolerIds),
+      });
+      if (saved) {
+        setValidationError(null);
+        setDraft((current) => ({
+          ...current,
+          packingStartedAt:
+            current.packingStartedAt ?? formatPackTimestamp(),
+        }));
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const selectedCooler =
+    orderCoolerToken(draft) ||
+    coolerOptions[0]?.label ||
+    COOLER_PLACEHOLDER;
+
   const cell = "min-w-0 text-[13px] text-[#111118]";
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#FAFAFA]">
       <div className="shrink-0 border-b border-[#00000014] bg-white px-4 pt-5 pb-4 md:px-7">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h1 className="text-[22px] font-semibold tracking-tight text-[#111118]">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0">
+            <h1 className="text-[18px] font-semibold tracking-tight text-[#111118] sm:text-[22px]">
               Cooler Packing{" "}
               <span className="font-normal text-[#6B6B6B] italic">
                 for {draft.customer}
@@ -856,8 +992,60 @@ function PackingDetail({
               </p>
             ) : null}
           </div>
-          <UserMenu className="items-center" />
+          <div className="flex w-full min-w-0 flex-col gap-3 sm:flex-row sm:items-start lg:max-w-[68%]">
+            <div className="w-full min-w-0 sm:max-w-[200px]">
+              <label
+                htmlFor="order-cooler-id"
+                className="mb-1 block text-[11px] font-semibold tracking-[0.06em] text-[#8A8A8A] uppercase"
+              >
+                Cooler ID<span className="text-danger"> *</span>
+              </label>
+              <Select
+                value={selectedCooler}
+                disabled={locked}
+                onChange={(value) => {
+                  setValidationError(null);
+                  setDraft((current) => ({
+                    ...current,
+                    coolerIds: coolerAssigned(value) ? [value] : [],
+                  }));
+                }}
+                aria-label="Cooler ID"
+                options={[
+                  { value: COOLER_PLACEHOLDER, label: "Cooler" },
+                  ...coolerOptions.map((option) => ({
+                    value: option.label,
+                    label: option.label,
+                  })),
+                ]}
+              />
+            </div>
+            <div className="min-w-0 flex-1">
+              <label
+                htmlFor="order-packing-notes"
+                className="mb-1 block text-[11px] font-semibold tracking-[0.06em] text-[#8A8A8A] uppercase"
+              >
+                Notes
+              </label>
+              <Textarea
+                id="order-packing-notes"
+                value={draft.packingNotes ?? ""}
+                disabled={locked}
+                onChange={(event) => {
+                  setValidationError(null);
+                  setDraft((current) => ({
+                    ...current,
+                    packingNotes: event.target.value,
+                  }));
+                }}
+                placeholder="Optional packing notes…"
+                className="min-h-[72px] resize-y text-[13px]"
+              />
+            </div>
+            <UserMenu className="hidden shrink-0 sm:flex sm:items-center" />
+          </div>
         </div>
+        <UserMenu className="mt-3 sm:hidden" />
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto bg-[#FAFAFA] px-4 py-5 md:px-7 md:py-5">
@@ -870,12 +1058,13 @@ function PackingDetail({
         <div className="space-y-5">
           {groups.map(([title, items]) => (
             <section key={title}>
-              <ScrollTable minWidth={1100}>
+              <ScrollTable minWidth={mdUp ? 880 : 0}>
                 <div className="flex h-10 items-center border-b border-[#00000014] bg-[#FBF9F9] px-4">
                   <span className="text-[14px] font-semibold text-[#111118]">
                     {title}
                   </span>
                 </div>
+                {mdUp ? (
                 <div
                   className={cn(
                     PACK_COLUMNS,
@@ -885,24 +1074,180 @@ function PackingDetail({
                   )}
                 >
                   <div>Item Name</div>
-                  <div>Qty</div>
                   <div>
-                    Distributor / Source
+                    Source
                     <span className="text-danger"> *</span>
                   </div>
-                  <div>Exp Date</div>
-                  <div>Item ID</div>
-                  <div>Location</div>
-                  <div>
-                    Cooler ID
-                    <span className="text-danger"> *</span>
-                  </div>
-                  <div aria-hidden />
+                  <div className="text-right">In Stock</div>
+                  <div className="text-right">QTY</div>
+                  <div className="text-right">Take</div>
+                  <div className="text-right">Item Packed</div>
                 </div>
+                ) : null}
                 <div>
                   {items.map((item) => {
                     const sourceOpen = openMenu?.id === item.id;
                     const summary = packingLineSummary(item);
+                    const inStock = lineInStockTotal(item);
+                    const picks = lineAllocation(item);
+                    const taken = pickTotal(picks);
+                    const takeSplit = picks.length > 1;
+                    const takeDisabled =
+                      locked || takeSplit || (!picks.length && !item.selected);
+
+                    const sourceField = (
+                      <>
+                        <button
+                          type="button"
+                          disabled={locked}
+                          onClick={(event) => {
+                            const anchor = event.currentTarget;
+                            setOpenMenu((current) =>
+                              current?.id === item.id
+                                ? null
+                                : { id: item.id, anchor },
+                            );
+                          }}
+                          className="inline-flex max-w-full items-center gap-1 text-left text-[13px] disabled:cursor-default"
+                          title={summary.source || undefined}
+                        >
+                          <ChevronDown
+                            size={14}
+                            className="shrink-0 text-[#8A8A8A]"
+                          />
+                          <span
+                            className={cn(
+                              "truncate",
+                              summary.source
+                                ? "text-[#111118]"
+                                : "text-[#8A8A8A]",
+                            )}
+                          >
+                            {summary.source || "Select"}
+                          </span>
+                        </button>
+                        {sourceOpen ? (
+                          <SourcePicker
+                            anchor={openMenu.anchor}
+                            options={item.options}
+                            orderedQty={item.qty}
+                            picks={lineAllocation(item)}
+                            onClose={() => setOpenMenu(null)}
+                            onApply={(picks) => {
+                              const primary = item.options.find(
+                                (option) =>
+                                  option.inventoryRecordId ===
+                                  picks[0]?.inventoryRecordId,
+                              );
+                              void clearPackedAllocation(item, {
+                                picks,
+                                selected: primary,
+                                packed: false,
+                              }).then(() => setOpenMenu(null));
+                            }}
+                          />
+                        ) : null}
+                      </>
+                    );
+
+                    const takeInput = (
+                      <input
+                        inputMode="numeric"
+                        aria-label={`Take quantity for ${item.name}`}
+                        disabled={takeDisabled}
+                        value={taken > 0 ? String(taken) : ""}
+                        placeholder="0"
+                        title={
+                          takeSplit
+                            ? "Multiple sources — adjust Take in the source menu"
+                            : undefined
+                        }
+                        onChange={(event) =>
+                          applyMainTake(item, event.target.value)
+                        }
+                        className={cn(
+                          "h-9 w-full rounded-[6px] border bg-white px-2 text-right text-[13px] tabular-nums outline-none disabled:cursor-default disabled:bg-[#F5F5F3] disabled:text-[#8A8A8A]",
+                          mdUp ? "max-w-[72px]" : "max-w-none",
+                          takeInputInvalid(item)
+                            ? "border-[#E25B5B]"
+                            : "border-[#00000014]",
+                        )}
+                      />
+                    );
+
+                    const packedAction = item.packed ? (
+                      <span className="inline-flex items-center justify-end gap-2">
+                        <span className="text-[13px] font-medium text-[#2F8F4E]">
+                          Packed
+                        </span>
+                        <span className="inline-flex size-5 items-center justify-center rounded-full bg-[#2F8F4E] text-white">
+                          <Check size={11} strokeWidth={3} />
+                        </span>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={packingItemId === item.id || saving}
+                        onClick={() => void markPacked(item)}
+                        className="text-[13px] font-medium disabled:opacity-50"
+                        style={{ color: LINK_BLUE }}
+                      >
+                        {packingItemId === item.id ? "Packing…" : "Item Packed"}
+                      </button>
+                    );
+
+                    if (!mdUp) {
+                      return (
+                        <div
+                          key={item.id}
+                          id={`pack-item-${item.id}`}
+                          className={cn(
+                            "space-y-3 border-b border-[#00000014] px-4 py-4 last:border-b-0",
+                            sourceOpen && "bg-[#FAFAF8]",
+                          )}
+                        >
+                          <div className="text-[14px] font-medium text-[#111118]">
+                            {item.name}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="mb-1 text-[11px] font-semibold tracking-[0.06em] text-[#8A8A8A] uppercase">
+                              Source<span className="text-danger"> *</span>
+                            </div>
+                            {sourceField}
+                          </div>
+                          <div className="grid grid-cols-3 gap-2">
+                            <div>
+                              <div className="text-[11px] font-semibold tracking-[0.06em] text-[#8A8A8A] uppercase">
+                                In stock
+                              </div>
+                              <div className="mt-1 text-[13px] font-medium tabular-nums text-[#111118]">
+                                {inStock ?? "—"}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-[11px] font-semibold tracking-[0.06em] text-[#8A8A8A] uppercase">
+                                Qty
+                              </div>
+                              <div className="mt-1 text-[13px] font-semibold tabular-nums text-[#111118]">
+                                {item.qty}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-[11px] font-semibold tracking-[0.06em] text-[#8A8A8A] uppercase">
+                                Take
+                              </div>
+                              <div className="mt-1">{takeInput}</div>
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between gap-3 border-t border-[#0000000A] pt-3">
+                            <span className="text-[11px] font-semibold tracking-[0.06em] text-[#8A8A8A] uppercase">
+                              Packed
+                            </span>
+                            {packedAction}
+                          </div>
+                        </div>
+                      );
+                    }
 
                     return (
                       <div
@@ -917,135 +1262,25 @@ function PackingDetail({
                         <div className={cn(cell, "truncate font-medium")}>
                           {item.name}
                         </div>
-                        <div className={cn(cell, "font-semibold")}>
+                        <div className={cell}>{sourceField}</div>
+                        <div
+                          className={cn(
+                            cell,
+                            "text-right font-medium tabular-nums",
+                          )}
+                        >
+                          {inStock ?? "—"}
+                        </div>
+                        <div
+                          className={cn(
+                            cell,
+                            "text-right font-semibold tabular-nums",
+                          )}
+                        >
                           {item.qty}
                         </div>
-                        <div className={cell}>
-                          <button
-                            type="button"
-                            disabled={locked}
-                            onClick={(event) => {
-                              const anchor = event.currentTarget;
-                              setOpenMenu((current) =>
-                                current?.id === item.id
-                                  ? null
-                                  : { id: item.id, anchor },
-                              );
-                            }}
-                            className="inline-flex max-w-full items-center gap-1 text-left text-[13px] disabled:cursor-default"
-                            title={summary.source || undefined}
-                          >
-                            <ChevronDown
-                              size={14}
-                              className="shrink-0 text-[#8A8A8A]"
-                            />
-                            <span
-                              className={cn(
-                                "truncate",
-                                summary.source
-                                  ? "text-[#111118]"
-                                  : "text-[#8A8A8A]",
-                              )}
-                            >
-                              {summary.source || "Select"}
-                            </span>
-                          </button>
-                          {sourceOpen ? (
-                            <SourcePicker
-                              anchor={openMenu.anchor}
-                              options={item.options}
-                              orderedQty={item.qty}
-                              picks={lineAllocation(item)}
-                              onClose={() => setOpenMenu(null)}
-                              onApply={(picks) => {
-                                const primary = item.options.find(
-                                  (option) =>
-                                    option.inventoryRecordId ===
-                                    picks[0]?.inventoryRecordId,
-                                );
-                                void clearPackedAllocation(item, {
-                                  picks,
-                                  selected: primary,
-                                  packed: false,
-                                }).then(() => setOpenMenu(null));
-                              }}
-                            />
-                          ) : null}
-                        </div>
-                        <div className={cn(cell, "truncate")}>
-                          {summary.expDate}
-                        </div>
-                        <div className={cell}>
-                          {summary.itemId ? (
-                            <IdPill>{summary.itemId}</IdPill>
-                          ) : null}
-                        </div>
-                        <div className={cell}>
-                          <LocationHover
-                            className="text-[13px] text-[#111118]"
-                            label="Location name"
-                            placeLabel="Location place"
-                            locationPlace={summary.locationPlace}
-                          >
-                            {summary.location}
-                          </LocationHover>
-                        </div>
-                        <div className={cell}>
-                          <MultiSelect
-                            values={chosenCoolers(item.coolerIds)}
-                              disabled={locked}
-                              placeholder={COOLER_PLACEHOLDER}
-                            onChange={(values) => {
-                              if (!values.length && item.packed) {
-                                void clearPackedAllocation(item, {
-                                  coolerIds: values,
-                                  packed: false,
-                                });
-                                return;
-                              }
-                              updateItem(item.id, {
-                                coolerIds: values,
-                                packed: values.length ? item.packed : false,
-                              });
-                            }}
-                              aria-label="Cooler ID"
-                              variant="flat"
-                              className="w-full"
-                            buttonClassName={
-                              chosenCoolers(item.coolerIds).length
-                                ? "text-[#111118]"
-                                : "text-[#8A8A8A]"
-                            }
-                            options={coolerOptions.map((cooler) => ({
-                                value: cooler.label,
-                                label: cooler.label,
-                            }))}
-                          />
-                        </div>
-                        <div className="text-right">
-                          {item.packed ? (
-                            <span className="inline-flex items-center justify-end gap-2">
-                              <span className="text-[13px] font-medium text-[#2F8F4E]">
-                                Packed
-                              </span>
-                              <span className="inline-flex size-5 items-center justify-center rounded-full bg-[#2F8F4E] text-white">
-                                <Check size={11} strokeWidth={3} />
-                              </span>
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={packingItemId === item.id || saving}
-                              onClick={() => void markPacked(item)}
-                              className="text-[13px] font-medium disabled:opacity-50"
-                              style={{ color: LINK_BLUE }}
-                            >
-                              {packingItemId === item.id
-                                ? "Packing…"
-                                : "Item Packed"}
-                            </button>
-                          )}
-                        </div>
+                        <div className={cell}>{takeInput}</div>
+                        <div className="text-right">{packedAction}</div>
                       </div>
                     );
                   })}
@@ -1056,7 +1291,7 @@ function PackingDetail({
         </div>
       </div>
 
-      <div className="flex items-center justify-end gap-5 border-t border-[#00000014] bg-white px-4 py-4 md:px-7">
+      <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[#00000014] bg-white px-4 py-4 md:gap-5 md:px-7">
         <button
           type="button"
           onClick={requestClose}
@@ -1069,27 +1304,40 @@ function PackingDetail({
           Cancel & Close
         </button>
         {locked ? null : (
-          <button
-            type="button"
-            onClick={() => void handleReady()}
-            disabled={saving}
-            aria-busy={saving}
-            className={cn(
-              "inline-flex items-center justify-center gap-2 rounded-[8px] px-6 py-2.5 text-[14px] font-semibold text-white",
-              !allReady && !saving && "opacity-40",
-              saving && "pointer-events-none",
-            )}
-            style={{ background: ORANGE }}
-          >
-            {saving ? (
-              <>
-                <Loader2 size={14} className="animate-spin" />
-                Saving...
-              </>
-            ) : (
-              "Cooler Ready"
-            )}
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={() => void handleSave()}
+              disabled={saving}
+              className={cn(
+                "inline-flex items-center justify-center rounded-[8px] border border-[#00000014] bg-white px-5 py-2.5 text-[14px] font-semibold text-[#111118]",
+                saving && "pointer-events-none opacity-40",
+              )}
+            >
+              Save
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleReady()}
+              disabled={saving}
+              aria-busy={saving}
+              className={cn(
+                "inline-flex items-center justify-center gap-2 rounded-[8px] px-6 py-2.5 text-[14px] font-semibold text-white",
+                !allReady && !saving && "opacity-40",
+                saving && "pointer-events-none",
+              )}
+              style={{ background: ORANGE }}
+            >
+              {saving ? (
+                <>
+                  <Loader2 size={14} className="animate-spin" />
+                  Saving...
+                </>
+              ) : (
+                "Cooler Ready"
+              )}
+            </button>
+          </>
         )}
       </div>
 
@@ -1109,7 +1357,7 @@ const ROW_GRID =
   "grid grid-cols-[minmax(0,1.3fr)_minmax(0,1.1fr)_minmax(0,0.8fr)_minmax(0,1fr)] items-center gap-x-4 px-4";
 
 const PACK_COLUMNS =
-  "grid grid-cols-[minmax(0,1.3fr)_48px_minmax(0,1.2fr)_minmax(0,0.75fr)_minmax(0,0.75fr)_minmax(0,0.7fr)_minmax(0,0.9fr)_120px] items-center gap-x-4 px-4";
+  "grid grid-cols-[minmax(0,1.35fr)_minmax(0,1.05fr)_72px_56px_80px_128px] items-center gap-x-4 px-4";
 
 export default function PackingCoolersPage() {
   useDocumentTitle("Cooler Packing");
@@ -1119,7 +1367,8 @@ export default function PackingCoolersPage() {
 
   const { upsertPacking, markLoaded, markPackingStarted, packingByCode } =
     usePackingHandoff();
-  const { notifyApiError, showError } = useApiFeedback();
+  const { notifyApiError, showError, showSuccess } = useApiFeedback();
+  const mdUp = useIsMdUp();
 
   const apiLive = isApiConfigured();
   const catalogRef = useRef<PackingCatalog>(OFFLINE_CATALOG);
@@ -1303,26 +1552,146 @@ export default function PackingCoolersPage() {
   }
 
   function openPacking(order: PackOrder) {
-    if (!order.packedAt && !order.loadedAt) {
-      if (apiLive && order.recordId) {
-        void ordersApi
-          .startPacking(order.recordId)
-          .then((remote) => {
-            const started =
-              displayOperationalTimestamp(remote.packingStartedAt) ??
-              formatPackTimestamp();
-            markPackingStarted(order.code, started);
-          })
-          .catch((error) => {
-            notifyApiError(error, "Failed to start packing.");
-          });
-      } else {
-        markPackingStarted(order.code, formatPackTimestamp());
-      }
-    }
-    // GET /orders/:id is cached server-side and can predate packing writes.
-    // The list rows already carry each line's cooler, fridge picks, and packed flag.
     setActiveOrderId(order.id);
+  }
+
+  async function commitPacking(
+    baseline: PackOrder,
+    updated: PackOrder,
+    finish: boolean,
+  ): Promise<boolean> {
+    let saved: PackOrder = {
+      ...updated,
+      coolerIds: chosenCoolers(updated.coolerIds),
+    };
+
+    if (apiLive && saved.recordId) {
+      const orderId = saved.recordId;
+      try {
+        let remote: ApiOrder | null = null;
+        if (!baseline.packingStartedAt && !saved.packingStartedAt) {
+          remote = await ordersApi.startPacking(orderId);
+          saved = {
+            ...saved,
+            packingStartedAt:
+              displayOperationalTimestamp(remote?.packingStartedAt) ??
+              formatPackTimestamp(),
+          };
+        }
+
+        if (orderCoolerToken(saved)) {
+          const assignment = coolerAssignments(
+            saved.items,
+            saved,
+            coolerOptions,
+          );
+          if (typeof assignment === "string") {
+            showError(assignment);
+            return false;
+          }
+          if (assignment.length) {
+            remote = await ordersApi.assignOrderCoolers(orderId, assignment);
+          }
+        }
+
+        const writes = lineWrites(
+          baseline.items,
+          saved.items,
+          saved,
+          coolerOptions,
+        );
+        if (typeof writes === "string") {
+          showError(writes);
+          return false;
+        }
+        for (const write of writes) {
+          const single = write.picks.length === 1 ? write.picks[0] : undefined;
+          remote = await ordersApi.packItem(orderId, write.productId, {
+            coolerId: write.coolerId,
+            packed: true,
+            picks: write.picks,
+            ...(single ? { inventoryRecordId: single.inventoryRecordId } : {}),
+          });
+        }
+
+        if (finish) {
+          if (!baseline.packedAt) {
+            remote = await ordersApi.coolerReady(orderId);
+          }
+          const fromServer = remote
+            ? applyRemoteOrder(baseline, remote)
+            : null;
+          saved = {
+            ...saved,
+            packedAt:
+              fromServer?.packedAt ??
+              saved.packedAt ??
+              formatPackTimestamp(),
+            loadedAt: fromServer?.loadedAt ?? saved.loadedAt,
+            coolerIds: fromServer?.coolerIds.length
+              ? fromServer.coolerIds
+              : saved.coolerIds,
+            items: fromServer?.items.length ? fromServer.items : saved.items,
+            packingStartedAt:
+              fromServer?.packingStartedAt ?? saved.packingStartedAt,
+            packingNotes: saved.packingNotes ?? fromServer?.packingNotes,
+          };
+        } else if (remote) {
+          const fromServer = applyRemoteOrder(baseline, remote);
+          saved = {
+            ...saved,
+            items: fromServer.items.length ? fromServer.items : saved.items,
+            coolerIds: fromServer.coolerIds.length
+              ? fromServer.coolerIds
+              : saved.coolerIds,
+            packingStartedAt:
+              fromServer.packingStartedAt ?? saved.packingStartedAt,
+            packingNotes: saved.packingNotes ?? fromServer?.packingNotes,
+          };
+        }
+      } catch (error) {
+        notifyApiError(
+          error,
+          finish ? "Failed to save packing." : "Failed to save progress.",
+        );
+        return false;
+      }
+    } else if (!saved.packingStartedAt) {
+      const started = formatPackTimestamp();
+      saved = { ...saved, packingStartedAt: started };
+      markPackingStarted(saved.code, started);
+    }
+
+    setOrders((current) =>
+      current.map((order) => (order.id === saved.id ? saved : order)),
+    );
+
+    upsertPacking({
+      orderCode: saved.code,
+      coolerIds: saved.coolerIds,
+      packingNotes: saved.packingNotes ?? "",
+      packingStartedAt:
+        saved.packingStartedAt ??
+        packingByCode[saved.code]?.packingStartedAt,
+      items: saved.items,
+      packerName:
+        packingByCode[saved.code]?.packerName || saved.packerName || "",
+      packerId: packingByCode[saved.code]?.packerId || saved.packerId,
+      ...(finish
+        ? {
+            packedAt: saved.packedAt,
+            coolerReadyAt: saved.packedAt,
+            loadedAt: saved.loadedAt,
+          }
+        : {}),
+    });
+
+    if (finish) {
+      setActiveOrderId(null);
+    } else {
+      showSuccess("Packing progress saved.");
+    }
+    return true;
   }
 
   /** Replace a row with the server's copy, keeping the list's public code. */
@@ -1344,6 +1713,7 @@ export default function PackingCoolersPage() {
       packingStartedAt: mapped.packingStartedAt ?? row.packingStartedAt,
       packedAt: mapped.packedAt ?? row.packedAt,
       loadedAt: mapped.loadedAt ?? row.loadedAt,
+      packingNotes: row.packingNotes || mapped.packingNotes,
     };
   }
 
@@ -1359,12 +1729,13 @@ export default function PackingCoolersPage() {
         coolerOptions={coolerOptions}
         locked={Boolean(activeOrder.loadedAt)}
         onClose={() => setActiveOrderId(null)}
-        onPackLine={async (item) => {
+        onSave={(updated) => commitPacking(activeOrder, updated, false)}
+        onPackLine={async (item, orderSnapshot) => {
           if (!apiLive || !activeOrder.recordId) return true;
           const productId = item.catalogItemId.trim();
           const picks = lineAllocation(item);
           const coolerId = coolerUuid(
-            chosenCoolers(item.coolerIds)[0] ?? "",
+            orderCoolerToken(orderSnapshot),
             coolerOptions,
           );
           if (!isUuid(productId) || !coolerId || !picks.length) {
@@ -1424,88 +1795,7 @@ export default function PackingCoolersPage() {
             return false;
           }
         }}
-        onReady={async (updated) => {
-          let saved = updated;
-          if (apiLive && updated.recordId) {
-            const orderId = updated.recordId;
-            const writes = lineWrites(
-              activeOrder.items,
-              updated.items,
-              coolerOptions,
-            );
-            if (typeof writes === "string") {
-              showError(writes);
-              return false;
-            }
-            try {
-              let remote: ApiOrder | null = null;
-              for (const write of writes) {
-                const single =
-                  write.picks.length === 1 ? write.picks[0] : undefined;
-                remote = await ordersApi.packItem(orderId, write.productId, {
-                  coolerId: write.coolerId,
-                  packed: true,
-                  // Always send picks + quantities so stock is deducted even for a single fridge.
-                  picks: write.picks,
-                  ...(single
-                    ? { inventoryRecordId: single.inventoryRecordId }
-                    : {}),
-                });
-              }
-              const assignment = coolerAssignments(
-                updated.items,
-                coolerOptions,
-              );
-              if (typeof assignment === "string") {
-                showError(assignment);
-                return false;
-              }
-              if (assignment.length) {
-                remote = await ordersApi.assignOrderCoolers(
-                  orderId,
-                  assignment,
-                );
-              }
-              if (!activeOrder.packedAt) {
-                remote = await ordersApi.coolerReady(orderId);
-              }
-              const fromServer = remote
-                ? applyRemoteOrder(activeOrder, remote)
-                : null;
-              saved = {
-                ...updated,
-                packedAt:
-                  fromServer?.packedAt ??
-                  updated.packedAt ??
-                  formatPackTimestamp(),
-                loadedAt: fromServer?.loadedAt ?? updated.loadedAt,
-                coolerIds: fromServer?.coolerIds.length
-                  ? fromServer.coolerIds
-                  : updated.coolerIds,
-              };
-            } catch (error) {
-              notifyApiError(error, "Failed to save packing.");
-              return false;
-            }
-          }
-          setOrders((current) =>
-            current.map((order) => (order.id === saved.id ? saved : order)),
-          );
-          upsertPacking({
-            orderCode: saved.code,
-            packedAt: saved.packedAt,
-            coolerReadyAt: saved.packedAt,
-            loadedAt: saved.loadedAt,
-            coolerIds: saved.coolerIds,
-            packerName:
-              packingByCode[saved.code]?.packerName || saved.packerName || "",
-            packerId: packingByCode[saved.code]?.packerId || saved.packerId,
-            packingStartedAt: packingByCode[saved.code]?.packingStartedAt,
-            items: saved.items,
-          });
-          setActiveOrderId(null);
-          return true;
-        }}
+        onReady={(updated) => commitPacking(activeOrder, updated, true)}
       />
     );
   }
@@ -1593,24 +1883,172 @@ export default function PackingCoolersPage() {
         ) : (
           <>
             {filtered.length ? (
-              <ScrollTable fill minWidth={960} className="mt-4">
-                <div
-                  className={cn(
-                    ROW_GRID,
-                    MUTED_HEADER,
-                    PINNED_HEADER,
-                    "h-10 border-b border-[#00000014]",
-                  )}
-                >
-                  <div>Customer Order ID</div>
-                  <div>Action</div>
-                  <div>Cooler ID</div>
-                  <div>Loading</div>
-                </div>
+              <ScrollTable fill minWidth={mdUp ? 960 : 0} className="mt-4">
+                {mdUp ? (
+                  <div
+                    className={cn(
+                      ROW_GRID,
+                      MUTED_HEADER,
+                      PINNED_HEADER,
+                      "h-10 border-b border-[#00000014]",
+                    )}
+                  >
+                    <div>Customer Order ID</div>
+                    <div>Action</div>
+                    <div>Cooler ID</div>
+                    <div>Loading</div>
+                  </div>
+                ) : null}
 
                 {listWindow.visible.map((order) => {
                   const packed = Boolean(order.packedAt);
                   const loaded = Boolean(order.loadedAt);
+
+                  const customerBlock = (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (canAct) openPacking(order);
+                      }}
+                      className="min-w-0 text-left"
+                    >
+                      <div className="flex items-center gap-1 text-[14px] font-semibold text-[#111118]">
+                        {order.customer}
+                        {canAct ? (
+                          <ChevronRight size={14} className="text-[#A9A9A9]" />
+                        ) : null}
+                      </div>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                        <IdPill>{order.code}</IdPill>
+                        <span className="text-[12px] text-[#8A8A8A]">
+                          {order.itemCount}{" "}
+                          {order.itemCount === 1 ? "item" : "items"}
+                        </span>
+                      </div>
+                    </button>
+                  );
+
+                  const packingActive =
+                    !packed &&
+                    (Boolean(order.packingStartedAt) ||
+                      Boolean(packingByCode[order.code]?.packingStartedAt) ||
+                      order.items.some((line) => line.packed));
+
+                  const actionBlock = packed ? (
+                    <div className="inline-flex flex-wrap items-center gap-3">
+                      <span
+                        className="inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3.5 text-[12px] font-semibold text-white"
+                        style={{ background: PACKED_GREEN }}
+                      >
+                        Packed
+                        <Check size={12} strokeWidth={3} />
+                      </span>
+                      <span className="text-[12px] text-[#111118]">
+                        {order.packedAt}
+                      </span>
+                    </div>
+                  ) : canAct ? (
+                    <Button
+                      variant="dark"
+                      onClick={() => openPacking(order)}
+                    >
+                      {packingActive ? "Packing" : "Start Packing"}
+                    </Button>
+                  ) : (
+                    <span className="text-[13px] text-[#8A8A8A]">
+                      Not packed
+                    </span>
+                  );
+
+                  const coolerBlock =
+                    order.coolerIds.length && (packed || packingActive) ? (
+                      <div className="flex flex-wrap items-center gap-3">
+                        <div className="flex flex-col gap-1.5">
+                          {order.coolerIds.map((coolerId) => (
+                            <IdPill key={coolerId}>{coolerId}</IdPill>
+                          ))}
+                        </div>
+                        {!loaded && canAct && packed ? (
+                          <button
+                            type="button"
+                            onClick={() => openPacking(order)}
+                            className="inline-flex h-9 items-center text-[13px] font-medium"
+                            style={{ color: LINK_BLUE }}
+                          >
+                            Edit
+                          </button>
+                        ) : null}
+                      </div>
+                    ) : null;
+
+                  const loadingBlock = packed ? (
+                    loaded ? (
+                      <div className="inline-flex flex-wrap items-center gap-3">
+                        <span
+                          className="inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3.5 text-[12px] font-semibold text-white"
+                          style={{ background: PACKED_GREEN }}
+                        >
+                          Loaded
+                          <Check size={12} strokeWidth={3} />
+                        </span>
+                        <span className="text-[12px] text-[#111118]">
+                          {order.loadedAt}
+                        </span>
+                      </div>
+                    ) : canAct ? (
+                      <Button
+                        variant="dark"
+                        disabled={loadingOrderIds.has(order.id)}
+                        aria-busy={loadingOrderIds.has(order.id)}
+                        onClick={() => void markOrderLoaded(order)}
+                        className="rounded-[10px] text-[12px]"
+                      >
+                        {loadingOrderIds.has(order.id) ? (
+                          <>
+                            <Loader2 size={14} className="animate-spin" />
+                            Loading...
+                          </>
+                        ) : (
+                          "Load Now"
+                        )}
+                      </Button>
+                    ) : null
+                  ) : null;
+
+                  if (!mdUp) {
+                    return (
+                      <div
+                        key={order.id}
+                        className="space-y-3 border-b border-[#00000014] px-4 py-4 last:border-b-0"
+                      >
+                        {customerBlock}
+                        <div>
+                          <div
+                            className={cn(MUTED_HEADER, "mb-1.5")}
+                          >
+                            Action
+                          </div>
+                          {actionBlock}
+                        </div>
+                        {coolerBlock ? (
+                          <div>
+                            <div className={cn(MUTED_HEADER, "mb-1.5")}>
+                              Cooler ID
+                            </div>
+                            {coolerBlock}
+                          </div>
+                        ) : null}
+                        {loadingBlock ? (
+                          <div>
+                            <div className={cn(MUTED_HEADER, "mb-1.5")}>
+                              Loading
+                            </div>
+                            {loadingBlock}
+                          </div>
+                        ) : null}
+                      </div>
+                    );
+                  }
 
                   return (
                     <div
@@ -1620,116 +2058,10 @@ export default function PackingCoolersPage() {
                         "min-h-[88px] border-b border-[#00000014] py-4 last:border-b-0",
                       )}
                     >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (canAct) openPacking(order);
-                        }}
-                        className="min-w-0 text-left"
-                      >
-                        <div className="flex items-center gap-1 text-[14px] font-semibold text-[#111118]">
-                          {order.customer}
-                          {canAct ? (
-                            <ChevronRight
-                              size={14}
-                              className="text-[#A9A9A9]"
-                            />
-                          ) : null}
-                        </div>
-                        <div className="mt-1.5 flex items-center gap-2">
-                          <IdPill>{order.code}</IdPill>
-                          <span className="text-[12px] text-[#8A8A8A]">
-                            {order.itemCount}{" "}
-                            {order.itemCount === 1 ? "item" : "items"}
-                          </span>
-                        </div>
-                      </button>
-
-                      <div>
-                        {packed ? (
-                          <div className="inline-flex flex-wrap items-center gap-3">
-                            <span
-                              className="inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3.5 text-[12px] font-semibold text-white"
-                              style={{ background: PACKED_GREEN }}
-                            >
-                              Packed
-                              <Check size={12} strokeWidth={3} />
-                            </span>
-                            <span className="text-[12px] text-[#111118]">
-                              {order.packedAt}
-                            </span>
-                          </div>
-                        ) : canAct ? (
-                          <Button
-                            variant="dark"
-                            onClick={() => openPacking(order)}
-                          >
-                            Start Packing
-                          </Button>
-                        ) : (
-                          <span className="text-[13px] text-[#8A8A8A]">
-                            Not packed
-                          </span>
-                        )}
-                      </div>
-
-                      <div>
-                        {packed && order.coolerIds.length ? (
-                          <div className="flex items-center gap-3">
-                            <div className="flex flex-col gap-1.5">
-                              {order.coolerIds.map((coolerId) => (
-                                <IdPill key={coolerId}>{coolerId}</IdPill>
-                              ))}
-                            </div>
-                            {!loaded && canAct ? (
-                              <button
-                                type="button"
-                                onClick={() => openPacking(order)}
-                                className="inline-flex h-9 items-center text-[13px] font-medium"
-                                style={{ color: LINK_BLUE }}
-                              >
-                                Edit
-                              </button>
-                            ) : null}
-                          </div>
-                        ) : null}
-                      </div>
-
-                      <div>
-                        {packed ? (
-                          loaded ? (
-                            <div className="inline-flex flex-wrap items-center gap-3">
-                              <span
-                                className="inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3.5 text-[12px] font-semibold text-white"
-                                style={{ background: PACKED_GREEN }}
-                              >
-                                Loaded
-                                <Check size={12} strokeWidth={3} />
-                              </span>
-                              <span className="text-[12px] text-[#111118]">
-                                {order.loadedAt}
-                              </span>
-                            </div>
-                          ) : canAct ? (
-                            <Button
-                              variant="dark"
-                              disabled={loadingOrderIds.has(order.id)}
-                              aria-busy={loadingOrderIds.has(order.id)}
-                              onClick={() => void markOrderLoaded(order)}
-                              className="rounded-[10px] text-[12px]"
-                            >
-                              {loadingOrderIds.has(order.id) ? (
-                                <>
-                                  <Loader2 size={14} className="animate-spin" />
-                                  Loading...
-                                </>
-                              ) : (
-                                "Load Now"
-                              )}
-                            </Button>
-                          ) : null
-                        ) : null}
-                      </div>
+                      {customerBlock}
+                      <div>{actionBlock}</div>
+                      <div>{coolerBlock}</div>
+                      <div>{loadingBlock}</div>
                     </div>
                   );
                 })}

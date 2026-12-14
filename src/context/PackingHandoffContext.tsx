@@ -88,6 +88,10 @@ export function PackingHandoffProvider({ children }: { children: ReactNode }) {
           coolerReadyAt,
           packedAt,
           coolerIds: update.coolerIds ?? previous?.coolerIds ?? [],
+          packingNotes:
+            update.packingNotes !== undefined
+              ? update.packingNotes
+              : previous?.packingNotes,
           items: update.items ?? previous?.items,
           // Never clear timestamps once set (§12)
           packingStartedAt:

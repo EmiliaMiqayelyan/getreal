@@ -264,6 +264,7 @@ function detailFromRow(order: PackerManagerOrder): OrderDetail {
       ? formatDeliveryBadge(order.deliveryDateId)
       : "",
     items: [],
+    unavailableItems: [],
     total: 0,
     address: "",
     apt: "",

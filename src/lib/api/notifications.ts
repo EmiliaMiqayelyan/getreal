@@ -20,6 +20,9 @@ export type NotificationRulePayload = {
   iconUrl?: string | null;
   action?: string;
   httpMethod?: string;
+  /** Keeps trigger rules from being rewritten as one-time schedules on update. */
+  isRepeatable?: boolean;
+  mode?: "repeatable" | "trigger" | "weekly" | "one_time" | "scheduled" | "datetime";
 };
 
 /** POST /notification-rules/one-time — date + time are America/New_York. */
@@ -143,6 +146,7 @@ function pickRule(payload: unknown): ApiNotificationRule {
 
 export const notificationRulesApi = {
   list(_options?: { fresh?: boolean }) {
+    void _options;
     return apiRequest<unknown>("/notification-rules").then((payload) =>
       normalizeNamedList<ApiNotificationRule>(payload, [
         "notificationRules",

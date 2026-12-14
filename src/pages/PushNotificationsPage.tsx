@@ -376,6 +376,9 @@ function toPayload(
     scheduleDelay: schedule.scheduleDelay,
     scheduleUnit: schedule.scheduleUnit,
     iconUrl: resolveIconUrl(draft.iconUrl, icons),
+    // Explicit so PATCH heals rules that were mis-labeled as one-time.
+    isRepeatable: true,
+    mode: "trigger",
     ...(!match && draft.action
       ? { action: draft.action, httpMethod: draft.httpMethod || "POST" }
       : {}),

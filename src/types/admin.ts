@@ -134,6 +134,7 @@ export type RolePermissions = {
   accessInventory: boolean;
   inventoryStockItems: boolean;
   inventoryChangeLocation: boolean;
+  inventoryEditQuantity: boolean;
 
   accessCustomers: boolean;
   customersViewDetails: boolean;

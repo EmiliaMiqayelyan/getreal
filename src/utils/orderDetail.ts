@@ -3,8 +3,11 @@ import {
   orderModelId,
   type ApiOrder,
   type ApiOrderItem,
+  type ApiUnavailableOrderItem,
 } from "@/lib/api";
+import type { UnavailableOrderItem } from "@/types/unavailableProduct";
 import { publicCode } from "@/utils/entityIds";
+import { normalizeUnavailableReason } from "@/utils/unavailableProducts";
 
 export type OrderDetailItem = {
   name: string;
@@ -20,9 +23,11 @@ export type OrderDetail = {
   orderDate: string;
   deliveryDate: string;
   items: OrderDetailItem[];
+  unavailableItems: UnavailableOrderItem[];
   total: number;
   packerAssigned?: string;
   coolerIds?: string[];
+  packingNotes?: string;
   address: string;
   apt: string;
   city: string;
@@ -88,6 +93,43 @@ export function formatDeliveryBadge(value: string) {
   });
   const weekday = date.toLocaleDateString("en-US", { weekday: "long" });
   return `${datePart}, ${weekday}`;
+}
+
+function unavailableLinePrice(record: ApiUnavailableOrderItem) {
+  const raw = record as ApiUnavailableOrderItem & Record<string, unknown>;
+  const priceCents = readNumber(raw.price);
+  if (priceCents != null) return centsToDollars(priceCents);
+  return readNumber(record.unitPrice) ?? 0;
+}
+
+export function orderUnavailableItems(
+  order: ApiOrder,
+): UnavailableOrderItem[] {
+  const raw = order as ApiOrder & Record<string, unknown>;
+  const rows =
+    order.unavailableItems ??
+    order.unavailable_items ??
+    (Array.isArray(raw.unavailableItems)
+      ? (raw.unavailableItems as ApiUnavailableOrderItem[])
+      : undefined);
+  const list = Array.isArray(rows) ? rows : [];
+  return list.map((line) => {
+    const record = line as ApiUnavailableOrderItem & Record<string, unknown>;
+    return {
+      name:
+        readString(record.name) ||
+        readString(record.itemName) ||
+        publicCode(line.productId) ||
+        "N/A",
+      qty:
+        readNumber(record.requestedQuantity) ??
+        readNumber(record.quantity) ??
+        0,
+      unit: readString(record.unit) || "Each",
+      unitPrice: unavailableLinePrice(line),
+      reason: normalizeUnavailableReason(readString(record.reason)),
+    };
+  });
 }
 
 export function orderLineItems(order: ApiOrder): OrderDetailItem[] {
@@ -161,6 +203,17 @@ export function readOrderCustomer(order: ApiOrder) {
 }
 
 /** Public cooler codes for every cooler on the order; items can be split across coolers. */
+export function readPackingNotes(order: ApiOrder) {
+  const raw = order as ApiOrder & Record<string, unknown>;
+  return (
+    readString(order.packingNotes) ||
+    readString(order.packing_notes) ||
+    readString(raw.packingNotes) ||
+    readString(raw.packing_notes) ||
+    ""
+  );
+}
+
 export function readOrderCoolerIds(order: ApiOrder) {
   const raw = order as ApiOrder & Record<string, unknown>;
   const ids: string[] = [];
@@ -192,8 +245,10 @@ export function orderDetailFromApi(
   fallbackId: string,
 ): OrderDetail {
   const lines = orderLineItems(order);
+  const unavailableItems = orderUnavailableItems(order);
   const customer = readOrderCustomer(order);
   const coolerIds = readOrderCoolerIds(order);
+  const packingNotes = readPackingNotes(order);
   return {
     id: orderModelId(order, fallbackId),
     customerName: customer.name,
@@ -202,8 +257,10 @@ export function orderDetailFromApi(
       ? formatDeliveryBadge(order.deliveryDate)
       : "",
     items: lines,
+    unavailableItems,
     total: orderTotalDollars(order, lines),
     coolerIds: coolerIds.length ? coolerIds : undefined,
+    packingNotes: packingNotes || undefined,
     address: customer.address,
     apt: customer.apt,
     city: customer.city,

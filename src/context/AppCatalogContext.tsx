@@ -348,6 +348,7 @@ export function AppCatalogProvider({ children }: { children: ReactNode }) {
     (
       updater: ApiCategory[] | ((current: ApiCategory[]) => ApiCategory[]),
     ) => {
+      noteLocalEdit();
       setCategoriesState((current) =>
         typeof updater === "function" ? updater(current) : updater,
       );
