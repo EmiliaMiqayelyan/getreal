@@ -1210,12 +1210,8 @@ export default function CustomersPage() {
     active.length,
     inactive.length,
   );
-  const inactiveCount = paginatedListTotal(
-    serverPagedList,
-    total,
-    inactive.length,
-    active.length,
-  );
+  /** Inactive/blocked users only appear in loaded pages; API does not split `total`. */
+  const inactiveCount = inactive.length;
 
   return (
     <div className="relative flex h-full min-h-0 flex-col overflow-hidden bg-[#FAFAFA]">
