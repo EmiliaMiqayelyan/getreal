@@ -1,6 +1,6 @@
 import { isUuid } from "@/utils/entityIds";
 
-import { apiRequest } from "./client";
+import { ApiError, apiRequest } from "./client";
 import type { ApiInventory } from "./types";
 import { normalizeNamedList, pickNamedEntity } from "./normalize";
 
@@ -36,6 +36,12 @@ export type StoreInventoryPayload = {
 
 export type SplitInventoryPayload = {
   splits: Array<{ quantity: number; location: string }>;
+};
+
+/** Prefer POST /inventory/:id/adjust; falls back to PATCH /inventory/:id when adjust is missing. */
+export type AdjustInventoryPayload = {
+  quantity: number;
+  reason: string;
 };
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -448,6 +454,32 @@ export const inventoryApi = {
 
   update(id: string, body: UpdateInventoryPayload) {
     return writeInventory("PATCH", `/inventory/${id}`, body);
+  },
+
+  adjust(id: string, body: AdjustInventoryPayload) {
+    return apiRequest<unknown>(`/inventory/${id}/adjust`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }).then((payload) => unwrapInventory(payload));
+  },
+
+  /**
+   * Prefer adjust (audit trail). Falls back to PATCH quantity until adjust exists.
+   */
+  async setQuantity(id: string, body: AdjustInventoryPayload) {
+    try {
+      return await apiRequest<unknown>(`/inventory/${id}/adjust`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      }).then((payload) => unwrapInventory(payload));
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) {
+        return writeInventory("PATCH", `/inventory/${id}`, {
+          quantity: body.quantity,
+        });
+      }
+      throw error;
+    }
   },
 
   remove(id: string) {

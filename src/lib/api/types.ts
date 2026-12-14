@@ -211,6 +211,19 @@ export type ApiItemPick = {
   quantity: number;
 };
 
+export type ApiUnavailableOrderItem = {
+  productId?: string;
+  name?: string;
+  itemName?: string;
+  quantity?: number;
+  requestedQuantity?: number;
+  reason?: string;
+  unit?: string;
+  /** Unit price in integer cents. */
+  price?: number;
+  unitPrice?: number;
+};
+
 export type ApiOrderItem = {
   productId?: string;
   name?: string;
@@ -280,6 +293,9 @@ export type ApiOrder = {
   /** Distributor shipment day. Prefer this over `deliveryDate` for Delivery Date. */
   distributorDeliveryDate?: string | null;
   items?: ApiOrderItem[];
+  /** Excluded at checkout; not packed or charged. */
+  unavailableItems?: ApiUnavailableOrderItem[];
+  unavailable_items?: ApiUnavailableOrderItem[];
   /** Order total in integer cents. */
   totalPrice?: number;
   paymentStatus?: string;
@@ -300,6 +316,8 @@ export type ApiOrder = {
   packingStartedAt?: string | null;
   coolerReadyAt?: string | null;
   loadedAt?: string | null;
+  packingNotes?: string | null;
+  packing_notes?: string | null;
   /** On Route timestamp. `loadedAt` is the older field and may stay null. */
   onRouteAt?: string | null;
   deliveredAt?: string | null;

@@ -83,6 +83,10 @@ export const ROLE_PERMISSION_GROUPS: RolePermissionGroup[] = [
     actions: [
       { key: "inventoryStockItems", label: "Can Stock Items" },
       { key: "inventoryChangeLocation", label: "Can Change Item Location" },
+      {
+        key: "inventoryEditQuantity",
+        label: "Can manually add, remove, and edit on-hand quantity",
+      },
     ],
   },
   {
@@ -199,6 +203,7 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissions = {
   accessInventory: false,
   inventoryStockItems: false,
   inventoryChangeLocation: false,
+  inventoryEditQuantity: false,
 
   accessCustomers: false,
   customersViewDetails: false,
@@ -309,6 +314,7 @@ export const API_PERMISSION_FOR: Record<keyof RolePermissions, string> = {
   accessInventory: "read:inventory",
   inventoryStockItems: "manage:inventory",
   inventoryChangeLocation: "manage:inventory",
+  inventoryEditQuantity: "manage:inventory",
 
   accessCustomers: "read:users",
   customersViewDetails: "read:users",

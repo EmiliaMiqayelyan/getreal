@@ -23,7 +23,7 @@ import { ScrollTable } from "@/components/ui/ScrollTable";
 import { SearchField } from "@/components/ui/SearchField";
 import { Select } from "@/components/ui/Select";
 import { Switch } from "@/components/ui/Switch";
-import { Tabs } from "@/components/ui/Tabs";
+import { DraggableCategoryTabs } from "@/components/products/DraggableCategoryTabs";
 import { ThumbImage } from "@/components/ui/ThumbImage";
 import { PINNED_HEADER, TABLE_HEADER } from "@/constants/table";
 import {
@@ -38,6 +38,7 @@ import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useLazyWindow } from "@/hooks/useLazyWindow";
 import { useIsMdUp } from "@/hooks/useMediaQuery";
 import {
+  categoriesApi,
   isApiConfigured,
   mapApiProductToProductForSale,
   productsApi,
@@ -47,7 +48,12 @@ import { toCreateProductPayload } from "@/lib/api/payloads";
 import { type Item, type ItemPhoto } from "@/types/item";
 import type { Source } from "@/types/source";
 import { type ProductForSale } from "@/types/productForSale";
-import { categoryNamesFromCatalog } from "@/utils/categories";
+import {
+  applyCategoryNameOrder,
+  categoryNamesFromCatalog,
+  categoryReorderPayload,
+  saveOfflineCategoryOrder,
+} from "@/utils/categories";
 import { cn } from "@/utils/cn";
 import { findByEntityRef, recordRef } from "@/utils/entityIds";
 import { getItemPrimaryPhoto } from "@/utils/items";
@@ -1215,6 +1221,7 @@ export default function ProductsForSalePage() {
     items: catalog,
     sources,
     categories,
+    setCategories,
     subcategoryRecords,
     setSubcategoryRecords,
     subcategoriesByCategory,
@@ -1412,6 +1419,38 @@ export default function ProductsForSalePage() {
     });
   }
 
+  function handleCategoryReorder(orderedNames: string[]) {
+    if (!productAccess.canChangePlacement) return;
+    const previous = categories;
+    const base =
+      previous.length > 0
+        ? previous
+        : orderedNames.map((name, index) => ({
+            name,
+            position: index + 1,
+          }));
+    const next = applyCategoryNameOrder(base, orderedNames);
+    if (next === previous) return;
+    setCategories(next);
+    if (!isApiConfigured()) {
+      saveOfflineCategoryOrder(orderedNames);
+      return;
+    }
+    const items = categoryReorderPayload(next);
+    if (!items.length) {
+      setCategories(previous);
+      notifyApiError(
+        new Error("Categories are not linked to server records yet."),
+        "Failed to reorder categories.",
+      );
+      return;
+    }
+    void categoriesApi.reorder(items).catch((error) => {
+      setCategories(previous);
+      notifyApiError(error, "Failed to reorder categories.");
+    });
+  }
+
   async function handleAdd(item: Item) {
     const errors = validateAddProductForSale({
       selectedItemId: item.id,
@@ -1516,11 +1555,13 @@ export default function ProductsForSalePage() {
           </div>
         }
         below={
-          <Tabs
+          <DraggableCategoryTabs
             aria-label="Product categories"
-            items={tabs.map((entry) => ({ id: entry, label: entry }))}
+            categories={categoryNames}
             value={tabs.includes(tab) ? tab : "All"}
             onChange={selectTab}
+            onReorder={handleCategoryReorder}
+            canReorder={productAccess.canChangePlacement}
           />
         }
       />

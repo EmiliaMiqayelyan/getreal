@@ -48,7 +48,7 @@ export type PackingLine = {
    * A selected lot with no picks still means the whole quantity comes from that lot.
    */
   picks?: PackingPick[];
-  /** Cooler codes chosen for this line. Empty until the packer selects one. */
+  /** Legacy per-line cooler; order-level `PackingOrder.coolerIds` is used in the UI. */
   coolerIds: string[];
   packed: boolean;
   options: PackingSourceOption[];
@@ -75,6 +75,8 @@ export type PackingOrder = {
   packerId?: string;
   packerName?: string;
   coolerIds: string[];
+  /** Optional packer notes for the order. */
+  packingNotes?: string;
   items: PackingLine[];
 };
 
@@ -101,5 +103,6 @@ export type PackingHandoffUpdate = {
   packedAt?: string;
   loadedAt?: string;
   coolerIds: string[];
+  packingNotes?: string;
   items?: PackingLine[];
 };

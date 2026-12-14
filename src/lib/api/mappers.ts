@@ -936,6 +936,14 @@ function readWeekday(rule: ApiNotificationRule): number | null {
   return null;
 }
 
+function scheduleAction(rule: ApiNotificationRule): string {
+  return (rule.action ?? rule.actionEndpoint ?? "").trim().toLowerCase();
+}
+
+function isScheduleBroadcastAction(rule: ApiNotificationRule): boolean {
+  return scheduleAction(rule).includes("scheduled-notifications");
+}
+
 function isWeeklyRule(rule: ApiNotificationRule): boolean {
   const mode = ruleText(rule, "mode").toLowerCase();
   if (mode === "weekly") return true;
@@ -951,29 +959,38 @@ function isWeeklyRule(rule: ApiNotificationRule): boolean {
   if (ruleText(rule, "trigger").toLowerCase().includes("weekly scheduled")) {
     return true;
   }
-  const action = (rule.action ?? rule.actionEndpoint ?? "").toLowerCase();
   // Weekly schedules are repeatable scheduled broadcasts with a weekday.
   if (
     rule.isRepeatable === true &&
-    action.includes("scheduled-notifications") &&
+    isScheduleBroadcastAction(rule) &&
     readWeekday(rule) !== null
   ) {
     return true;
   }
-  return readWeekday(rule) !== null && action.includes("scheduled-notifications");
+  return (
+    readWeekday(rule) !== null && isScheduleBroadcastAction(rule)
+  );
 }
 
+/**
+ * One-time = admin Schedule · One Time broadcast.
+ * Event-trigger rules must stay trigger-based even when a per-event
+ * scheduled queue leaked `scheduledFor` / `isRepeatable: false`.
+ */
 function isOneTimeRule(rule: ApiNotificationRule): boolean {
   if (isWeeklyRule(rule)) return false;
-  if (rule.isRepeatable === false) return true;
+  const trigger = ruleText(rule, "trigger").toLowerCase();
+  if (trigger.includes("one-time")) return true;
+
+  // Real trigger endpoints (orders, subscriptions, …) are never one-time broadcasts.
+  if (!isScheduleBroadcastAction(rule)) return false;
+
   const mode = ruleText(rule, "mode").toLowerCase();
-  if (mode === "one_time" || mode === "scheduled" || mode === "datetime") {
-    return true;
+  if (mode === "weekly" || mode === "trigger" || mode === "repeatable") {
+    return false;
   }
-  if (readScheduledFor(rule)) return true;
-  const action = (rule.action ?? rule.actionEndpoint ?? "").toLowerCase();
-  if (action.includes("scheduled-notifications")) return true;
-  return ruleText(rule, "trigger").toLowerCase().includes("one-time");
+  if (rule.isRepeatable === true && readWeekday(rule) !== null) return false;
+  return true;
 }
 
 export function mapApiNotificationRule(

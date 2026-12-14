@@ -75,6 +75,13 @@ export type PackingLineSummary = {
   locationPlace: string;
 };
 
+/** Sum of on-hand units across every inventory lot offered for this line. */
+export function lineInStockTotal(item: PackingLine): number | null {
+  if (!item.options.length) return null;
+  if (item.options.some((option) => option.quantity == null)) return null;
+  return item.options.reduce((sum, option) => sum + (option.quantity ?? 0), 0);
+}
+
 export function packingLineSummary(item: PackingLine): PackingLineSummary {
   const allocation = lineAllocation(item);
   const options = pickedOptions(item);
@@ -94,9 +101,7 @@ export function packingLineSummary(item: PackingLine): PackingLineSummary {
       option.distributor === first.distributor && option.source === first.source,
   );
   const source =
-    options.length === 1 || sameSource
-      ? `${first.distributor} / ${first.source}`
-      : "Multiple sources";
+    options.length === 1 || sameSource ? first.source : "Multiple sources";
 
   const dated = [...options].sort((a, b) => {
     const aTime = a.expirationIso

@@ -73,6 +73,7 @@ import {
   readString,
   type OrderDetailItem,
 } from "@/utils/orderDetail";
+import type { UnavailableOrderItem } from "@/types/unavailableProduct";
 
 const ORANGE = "#F57850";
 
@@ -108,8 +109,10 @@ type CustomerOrderRow = {
   status?: string;
   total: number;
   items: OrderDetailItem[];
+  unavailableItems: UnavailableOrderItem[];
   packerAssigned?: string;
   coolerIds?: string[];
+  packingNotes?: string;
   steps: TimelineStep[];
 };
 
@@ -232,6 +235,9 @@ function applyPackingHandoff(
   return {
     ...order,
     coolerIds: packing.coolerIds.length ? packing.coolerIds : order.coolerIds,
+    packingNotes: packing.packingNotes?.trim()
+      ? packing.packingNotes
+      : order.packingNotes,
     packerAssigned: packing.packerName || order.packerAssigned,
     steps,
   };
@@ -415,6 +421,10 @@ function applySavedOrder(
     packerAssigned: mapped.packerAssigned || order.packerAssigned,
     coolerIds: mapped.coolerIds?.length ? mapped.coolerIds : order.coolerIds,
     items: mapped.items.length ? mapped.items : order.items,
+    unavailableItems:
+      mapped.unavailableItems.length > 0
+        ? mapped.unavailableItems
+        : order.unavailableItems,
     itemCount: mapped.items.length ? mapped.itemCount : order.itemCount,
     total: mapped.total || order.total,
     steps,
@@ -1592,6 +1602,10 @@ export default function CustomerOrdersPage() {
           state: mapped.state || listRow.state,
           zip: mapped.zip || listRow.zip,
           items: mapped.items.length ? mapped.items : listRow.items,
+          unavailableItems:
+            mapped.unavailableItems.length > 0
+              ? mapped.unavailableItems
+              : listRow.unavailableItems,
           itemCount: mapped.items.length ? mapped.itemCount : listRow.itemCount,
           total: mapped.total || listRow.total,
         });
