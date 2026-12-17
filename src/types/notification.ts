@@ -34,5 +34,7 @@ export type PushNotification = {
   scheduledFor: string | null;
   /** Whether the one-time broadcast has already been sent. */
   isSent: boolean;
+  /** ISO datetime of the most recent send, when the API provides it. */
+  lastSentAt: string | null;
   category: NotificationCategory | "";
 };
