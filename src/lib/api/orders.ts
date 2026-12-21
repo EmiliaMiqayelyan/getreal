@@ -230,10 +230,18 @@ export const ordersApi = {
     );
   },
 
-  updateStatus(id: string, status: OrderStatus) {
+  updateStatus(
+    id: string,
+    status: OrderStatus,
+    extras?: { temperature?: number },
+  ) {
+    const body: { status: OrderStatus; temperature?: number } = { status };
+    if (typeof extras?.temperature === "number") {
+      body.temperature = extras.temperature;
+    }
     return apiRequest<unknown>(`/orders/${id}/status`, {
       method: "PATCH",
-      body: JSON.stringify({ status }),
+      body: JSON.stringify(body),
     }).then(
       (payload) =>
         pickNamedEntity<ApiOrder>(payload, "order") ?? (payload as ApiOrder),

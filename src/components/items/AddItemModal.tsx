@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CloudUpload, Image as ImageIcon, X } from "lucide-react";
 
 import { ManageSubcategoriesModal } from "@/components/items/ManageSubcategoriesModal";
+import { LimitOrderQuantityCheckbox } from "@/components/products/LimitOrderQuantityCheckbox";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { INVALID_FIELD_BORDER } from "@/components/ui/FormField";
@@ -68,6 +69,11 @@ type AddItemModalProps = {
   /** Show the save button. */
   canSave?: boolean;
   item?: Item | null;
+  /** Linked Products for Sale setting. Hidden while creating a new item. */
+  limitOrderQuantityToInventory?: boolean;
+  canToggleInventoryLimit?: boolean;
+  inventoryLimitHint?: string;
+  onToggleInventoryLimit?: (enabled: boolean) => void;
 };
 
 function uid() {
@@ -88,6 +94,10 @@ export function AddItemModal({
   canEditPricing = true,
   canSave = true,
   item = null,
+  limitOrderQuantityToInventory = false,
+  canToggleInventoryLimit = false,
+  inventoryLimitHint,
+  onToggleInventoryLimit,
 }: AddItemModalProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const isEdit = Boolean(item);
@@ -620,6 +630,25 @@ export function AddItemModal({
                 </Field>
                 <FieldError message={errors.description} />
               </div>
+
+              {isEdit ? (
+                <div className="rounded-[10px] border border-[#00000014] px-3.5 py-3">
+                  <LimitOrderQuantityCheckbox
+                    id={`limit-qty-item-${item?.id ?? "edit"}`}
+                    checked={limitOrderQuantityToInventory}
+                    disabled={
+                      !canToggleInventoryLimit || !onToggleInventoryLimit
+                    }
+                    onCheckedChange={(enabled) =>
+                      onToggleInventoryLimit?.(enabled)
+                    }
+                  />
+                  <p className="mt-2 text-[12px] leading-relaxed text-[#6B6B6B]">
+                    {inventoryLimitHint ??
+                      "When this is on, customers cannot order more units than are currently available in inventory."}
+                  </p>
+                </div>
+              ) : null}
 
               <div data-field="photos">
                 <div className="mb-3 flex items-center justify-between gap-3">

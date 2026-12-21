@@ -13,6 +13,7 @@ function fromItem(
     itemId: item.id,
     sortOrder,
     live,
+    limitOrderQuantityToInventory: false,
     merchandisingName: item.merchandisingName,
     category: item.category,
     subcategory: item.subcategory,

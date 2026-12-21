@@ -26,6 +26,8 @@ import { LocationHover } from "@/components/shared/LocationHover";
 import { AppLoader } from "@/components/ui/AppLoader";
 import { IdPill } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { FormField, INVALID_FIELD_BORDER } from "@/components/ui/FormField";
+import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { InfiniteScrollSentinel } from "@/components/ui/InfiniteScrollSentinel";
 import { ScrollTable } from "@/components/ui/ScrollTable";
@@ -66,6 +68,7 @@ import {
   currency,
   display,
   formatOrderStamp,
+  formatTemperature,
   orderDetailFromApi,
   orderLineItems,
   orderTotalDollars,
@@ -113,6 +116,8 @@ type CustomerOrderRow = {
   packerAssigned?: string;
   coolerIds?: string[];
   packingNotes?: string;
+  /** Cooler temperature recorded at delivery, in °F. */
+  temperature?: number;
   steps: TimelineStep[];
 };
 
@@ -391,6 +396,7 @@ function applySavedOrder(
   apiStatus: OrderStatus,
   doneCount: number,
   stamp?: string,
+  temperature?: number,
 ): CustomerOrderRow {
   const requestedCount = ORDER_STATUS_DONE_COUNT[apiStatus] ?? doneCount;
   const savedCount =
@@ -405,8 +411,9 @@ function applySavedOrder(
     saved,
     stamp,
   );
+  const recordedTemperature = temperature ?? order.temperature;
   if (!responseLooksLikeOrder(saved) || !saved) {
-    return { ...order, status, steps };
+    return { ...order, status, steps, temperature: recordedTemperature };
   }
   const mapped = mapApiOrderToActive(saved, order.id);
   return {
@@ -427,6 +434,7 @@ function applySavedOrder(
         : order.unavailableItems,
     itemCount: mapped.items.length ? mapped.itemCount : order.itemCount,
     total: mapped.total || order.total,
+    temperature: mapped.temperature ?? recordedTemperature,
     steps,
   };
 }
@@ -718,6 +726,11 @@ function HoverCard({
           {step.person}
         </div>
       ) : null}
+      {step.key === "delivered" && order.temperature !== undefined ? (
+        <div className="mt-2 text-[12px] text-[#111118]">
+          Temperature {formatTemperature(order.temperature)}
+        </div>
+      ) : null}
       {step.key === "onRoute" ? (
         <div className="mt-3 grid grid-cols-2 gap-2 border-t border-[#00000014] pt-2 text-[11px]">
           <div>
@@ -851,14 +864,27 @@ const STATUS_SUMMARY: Record<
   },
 };
 
+function parseTemperatureInput(value: string) {
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
 function StatusChangeDetails({
   stepKey,
   order,
   deliveredAt,
+  temperature,
+  temperatureError,
+  onTemperatureChange,
 }: {
   stepKey: TimelineStepKey;
   order: CustomerOrderRow;
   deliveredAt?: string;
+  temperature?: string;
+  temperatureError?: string;
+  onTemperatureChange?: (value: string) => void;
 }) {
   if (stepKey === "requested") {
     return (
@@ -935,6 +961,30 @@ function StatusChangeDetails({
           order={order}
           deliveryDate={deliveredAt || deliveredModalDate(order)}
         />
+        {onTemperatureChange ? (
+          <FormField
+            label="Temperature (°F)"
+            htmlFor="delivered-temperature"
+            required
+            error={temperatureError}
+          >
+            <Input
+              id="delivered-temperature"
+              type="number"
+              inputMode="decimal"
+              step="0.1"
+              value={temperature ?? ""}
+              onChange={(event) => onTemperatureChange(event.target.value)}
+              placeholder="e.g. 38"
+              className={cn("w-full", temperatureError && INVALID_FIELD_BORDER)}
+              aria-invalid={Boolean(temperatureError)}
+            />
+          </FormField>
+        ) : order.temperature !== undefined ? (
+          <InfoField label="Temperature">
+            {formatTemperature(order.temperature)}
+          </InfoField>
+        ) : null}
       </div>
     );
   }
@@ -968,9 +1018,31 @@ function StatusChangeModal({
   deliveredAt?: string;
   saving: boolean;
   onClose: () => void;
-  onConfirm: () => void;
+  onConfirm: (temperature?: number) => void;
 }) {
   const header = stepHeader(stepKey);
+  const needsTemperature = stepKey === "delivered" && direction === "next";
+  const [temperature, setTemperature] = useState("");
+  const [temperatureError, setTemperatureError] = useState<string>();
+
+  useEffect(() => {
+    if (!open) return;
+    setTemperature("");
+    setTemperatureError(undefined);
+  }, [open, stepKey, order?.id]);
+
+  function confirm() {
+    if (!needsTemperature) {
+      onConfirm();
+      return;
+    }
+    const parsed = parseTemperatureInput(temperature);
+    if (parsed === undefined) {
+      setTemperatureError("Enter the cooler temperature.");
+      return;
+    }
+    onConfirm(parsed);
+  }
 
   return (
     <Modal
@@ -987,7 +1059,7 @@ function StatusChangeModal({
           <Button
             variant="primary"
             className="ml-3"
-            onClick={onConfirm}
+            onClick={confirm}
             loading={saving}
           >
             {`Set to ${header}`}
@@ -1003,6 +1075,16 @@ function StatusChangeModal({
           stepKey={stepKey}
           order={order}
           deliveredAt={deliveredAt}
+          temperature={temperature}
+          temperatureError={temperatureError}
+          onTemperatureChange={
+            needsTemperature
+              ? (value) => {
+                  setTemperature(value);
+                  if (temperatureError) setTemperatureError(undefined);
+                }
+              : undefined
+          }
         />
       ) : null}
     </Modal>
@@ -1722,7 +1804,7 @@ export default function CustomerOrdersPage() {
     });
   }
 
-  async function confirmStatusChange() {
+  async function confirmStatusChange(temperature?: number) {
     if (!statusChange || statusSaving) return;
 
     const { orderId, stepKey, at } = statusChange;
@@ -1733,6 +1815,7 @@ export default function CustomerOrdersPage() {
       return;
 
     const apiStatus = STEP_API_STATUS[stepKey];
+    if (apiStatus === "delivered" && temperature === undefined) return;
     const recordId = ordersWithPacking.find(
       (order) => order.id === orderId,
     )?.recordId;
@@ -1743,7 +1826,13 @@ export default function CustomerOrdersPage() {
         if (!recordId) {
           throw new Error("This order is missing a database id.");
         }
-        const updated = await ordersApi.updateStatus(recordId, apiStatus);
+        const updated = await ordersApi.updateStatus(
+          recordId,
+          apiStatus,
+          apiStatus === "delivered" && temperature !== undefined
+            ? { temperature }
+            : undefined,
+        );
         saved = responseLooksLikeOrder(updated) ? updated : null;
         if (!saved || !timestampForStep(saved, stepKey)) {
           try {
@@ -1759,13 +1848,27 @@ export default function CustomerOrdersPage() {
       setOrders((current) =>
         current.map((order) =>
           order.id === orderId
-            ? applySavedOrder(order, saved, apiStatus, doneCount, at)
+            ? applySavedOrder(
+                order,
+                saved,
+                apiStatus,
+                doneCount,
+                at,
+                temperature,
+              )
             : order,
         ),
       );
       setOrderDetail((current) =>
         current?.id === orderId
-          ? applySavedOrder(current, saved, apiStatus, doneCount, at)
+          ? applySavedOrder(
+              current,
+              saved,
+              apiStatus,
+              doneCount,
+              at,
+              temperature,
+            )
           : current,
       );
       setStatusChange(null);
@@ -2350,7 +2453,7 @@ export default function CustomerOrdersPage() {
           onClose={() => {
             if (!statusSaving) setStatusChange(null);
           }}
-          onConfirm={() => void confirmStatusChange()}
+          onConfirm={(temperature) => void confirmStatusChange(temperature)}
         />
 
       </div>

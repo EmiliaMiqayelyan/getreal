@@ -19,6 +19,8 @@ export type CartLineInput = {
 export type CartAvailabilityInput = {
   productId: string;
   isLive: boolean;
+  /** Per-item admin setting. OFF keeps unrestricted ordering. */
+  limitOrderQuantityToInventory: boolean;
   /** On-hand units when inventory limiting is enabled. */
   availableQuantity: number | null;
 };

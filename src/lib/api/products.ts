@@ -10,6 +10,7 @@ export type CreateProductPayload = {
   marginSugPrice?: number;
   finalMargin?: string;
   isLive?: boolean;
+  limitOrderQuantityToInventory?: boolean;
   position?: number;
 };
 

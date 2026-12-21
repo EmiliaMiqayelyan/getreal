@@ -33,6 +33,7 @@ import {
   parseAddressParts,
   WEEK_DAYS,
 } from "@/utils/format";
+import { resolveLimitOrderQuantityToInventory } from "@/utils/inventoryOrderLimit";
 import { getItemSaleUnit } from "@/utils/items";
 
 import type {
@@ -495,13 +496,14 @@ export function mapApiProductToProductForSale(
   const name = product.merchandisingName ?? product.name ?? "Product";
   const priceCents = product.sellingPrice ?? product.price ?? 0;
   const recordId = product.id;
+  const id = preferModelId(
+    product,
+    ["productId"],
+    recordId ?? `API-PFS-${index + 1}`,
+  );
 
   return {
-    id: preferModelId(
-      product,
-      ["productId"],
-      recordId ?? `API-PFS-${index + 1}`,
-    ),
+    id,
     recordId,
     itemId:
       (product.itemId && isUuid(product.itemId) ? product.itemId : undefined) ??
@@ -510,6 +512,12 @@ export function mapApiProductToProductForSale(
       "",
     sortOrder: product.position ?? index,
     live: Boolean(product.isLive),
+    limitOrderQuantityToInventory: resolveLimitOrderQuantityToInventory(
+      product,
+      id,
+      recordId,
+      product.productId,
+    ),
     merchandisingName: name,
     category: linked?.category || readApiLabel(product.categoryNames?.[0]),
     subcategory:

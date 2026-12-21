@@ -36,6 +36,7 @@ import {
   withResolvedDistributor,
 } from "@/utils/distributorSync";
 import { nextDistributorId } from "@/utils/distributors";
+import { readStoredLimitOrderQuantityToInventory } from "@/utils/inventoryOrderLimit";
 import { apiId, findByEntityRef, isUuid } from "@/utils/entityIds";
 import {
   attachSourceIds,
@@ -116,7 +117,12 @@ function bootstrapCatalog() {
   const products = attachSourceIds(
     attachDistributorIds(PRODUCTS_FOR_SALE, distributors),
     sources,
-  );
+  ).map((product) => ({
+    ...product,
+    limitOrderQuantityToInventory:
+      readStoredLimitOrderQuantityToInventory(product.id, product.recordId) ??
+      product.limitOrderQuantityToInventory,
+  }));
   return { distributors, items, sources, products };
 }
 

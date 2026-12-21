@@ -28,6 +28,8 @@ export type OrderDetail = {
   packerAssigned?: string;
   coolerIds?: string[];
   packingNotes?: string;
+  /** Cooler temperature recorded at delivery, in °F. */
+  temperature?: number;
   address: string;
   apt: string;
   city: string;
@@ -55,6 +57,22 @@ export function readNumber(value: unknown) {
     if (Number.isFinite(parsed)) return parsed;
   }
   return undefined;
+}
+
+/** Cooler temperature from the order payload, in °F. */
+export function readOrderTemperature(order: ApiOrder) {
+  const raw = order as ApiOrder & Record<string, unknown>;
+  return (
+    readNumber(order.temperature) ??
+    readNumber(raw.deliveryTemperature) ??
+    readNumber(raw.coolerTemperature)
+  );
+}
+
+export function formatTemperature(value?: number) {
+  if (value === undefined || !Number.isFinite(value)) return "";
+  const rounded = Number.isInteger(value) ? String(value) : value.toFixed(1);
+  return `${rounded}°F`;
 }
 
 export function asRecord(value: unknown) {
@@ -261,6 +279,7 @@ export function orderDetailFromApi(
     total: orderTotalDollars(order, lines),
     coolerIds: coolerIds.length ? coolerIds : undefined,
     packingNotes: packingNotes || undefined,
+    temperature: readOrderTemperature(order),
     address: customer.address,
     apt: customer.apt,
     city: customer.city,

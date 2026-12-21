@@ -6,7 +6,12 @@ import { IdPill } from "@/components/ui/Badge";
 import { UnavailableOrderItems } from "@/components/orders/UnavailableOrderItems";
 import { useIsMdUp } from "@/hooks/useMediaQuery";
 import { cn } from "@/utils/cn";
-import { currency, display, type OrderDetail } from "@/utils/orderDetail";
+import {
+  currency,
+  display,
+  formatTemperature,
+  type OrderDetail,
+} from "@/utils/orderDetail";
 
 const DETAIL_LABEL =
   "text-[11px] font-medium tracking-[0.04em] text-[#9AA0A6] uppercase";
@@ -184,6 +189,14 @@ export function OrderDetailPanel({
         <div className="mb-4 inline-flex rounded-[8px] bg-[#FFF1EB] px-2.5 py-1 text-[12px] font-medium text-[#F57850]">
           {display(order.deliveryDate)}
         </div>
+        {order.temperature !== undefined ? (
+          <div className="mb-4">
+            <div className={DETAIL_LABEL}>Temperature</div>
+            <div className={DETAIL_VALUE}>
+              {formatTemperature(order.temperature)}
+            </div>
+          </div>
+        ) : null}
         <div className="flex flex-col gap-4">
           <div>
             <div className={DETAIL_LABEL}>Street Address</div>

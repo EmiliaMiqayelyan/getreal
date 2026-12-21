@@ -5,6 +5,7 @@ import type {
   UnavailableCartLine,
   UnavailableReason,
 } from "@/types/unavailableProduct";
+import { clampCustomerOrderQuantity } from "@/utils/inventoryOrderLimit";
 
 export const UNAVAILABLE_COPY = {
   product_off: "This item is no longer available.",
@@ -45,16 +46,14 @@ export function normalizeUnavailableReason(
 }
 
 function reasonForProduct(
-  line: CartLineInput,
   availability: CartAvailabilityInput | undefined,
-  limitOrderQuantityToInventory: boolean,
 ): UnavailableReason | null {
   if (!availability) return "product_off";
   if (!availability.isLive) return "product_off";
-  if (!limitOrderQuantityToInventory) return null;
+  if (!availability.limitOrderQuantityToInventory) return null;
   const stock = availability.availableQuantity;
   if (stock == null) return null;
-  if (stock <= 0 || line.quantity > stock) return "out_of_stock";
+  if (stock <= 0) return "out_of_stock";
   return null;
 }
 
@@ -62,18 +61,13 @@ function reasonForProduct(
 export function revalidateCustomerCart(
   lines: CartLineInput[],
   catalog: Map<string, CartAvailabilityInput>,
-  options: { limitOrderQuantityToInventory: boolean },
 ): CartRevalidationResult {
   const activeLines: CartLineInput[] = [];
   const unavailableLines: UnavailableCartLine[] = [];
 
   for (const line of lines) {
     const availability = catalog.get(line.productId);
-    const reason = reasonForProduct(
-      line,
-      availability,
-      options.limitOrderQuantityToInventory,
-    );
+    const reason = reasonForProduct(availability);
     if (reason) {
       unavailableLines.push({
         productId: line.productId,
@@ -81,9 +75,15 @@ export function revalidateCustomerCart(
         requestedQuantity: line.quantity,
         reason,
       });
-    } else {
-      activeLines.push(line);
+      continue;
     }
+
+    const quantity = availability
+      ? clampCustomerOrderQuantity(line.quantity, availability)
+      : line.quantity;
+    activeLines.push(
+      quantity === line.quantity ? line : { ...line, quantity },
+    );
   }
 
   let notice: string | null = null;

@@ -17,6 +17,10 @@ export type ApiProduct = {
   sellingPrice?: number;
   finalMargin?: string | null;
   isLive?: boolean;
+  /** When true, order quantity is capped at currently available inventory. */
+  limitOrderQuantityToInventory?: boolean;
+  /** Snake-case alias some product payloads use for limitOrderQuantityToInventory. */
+  limit_order_quantity_to_inventory?: boolean;
   position?: number;
   /** Legacy fields from older collection */
   name?: string;
@@ -321,6 +325,8 @@ export type ApiOrder = {
   /** On Route timestamp. `loadedAt` is the older field and may stay null. */
   onRouteAt?: string | null;
   deliveredAt?: string | null;
+  /** Cooler temperature recorded when the order is marked delivered. */
+  temperature?: number | null;
   coolerPickedUpAt?: string | null;
   returnedAt?: string | null;
   cancelledAt?: string | null;

@@ -32,6 +32,7 @@ import {
   toCreateItemPayload,
 } from "@/lib/api";
 import { dollarsToCents } from "@/lib/api/mappers";
+import { persistLimitOrderQuantityToInventory } from "@/utils/inventoryOrderLimit";
 import type { CatalogSubcategory } from "@/lib/api/types";
 import type { ExportRequest } from "@/types/export";
 import { exportFilename } from "@/utils/csvExport";
@@ -173,17 +174,24 @@ async function upsertItemSaleProduct(
     const saved = await productsApi.update(productPathId!, {
       ...body,
       isLive: existing.live,
+      limitOrderQuantityToInventory: existing.limitOrderQuantityToInventory,
     });
     return {
       ...mapApiProductToProductForSale(saved, 0, catalog),
       live: existing.live,
+      limitOrderQuantityToInventory: existing.limitOrderQuantityToInventory,
     };
   }
 
-  const saved = await productsApi.create({ ...body, isLive: false });
+  const saved = await productsApi.create({
+    ...body,
+    isLive: false,
+    limitOrderQuantityToInventory: false,
+  });
   return {
     ...mapApiProductToProductForSale(saved, 0, catalog),
     live: false,
+    limitOrderQuantityToInventory: false,
   };
 }
 
@@ -292,6 +300,7 @@ export default function ItemsPage() {
   const canRemove = sessionPermissions.itemsRemove;
   const canEditPricing = sessionPermissions.itemsEditPricing;
   const canOpenItem = canEdit || canRemove || canEditPricing;
+  const canToggleInventoryLimit = sessionPermissions.productsToggleLive;
 
   const {
     items: rows,
@@ -483,6 +492,65 @@ export default function ItemsPage() {
     editRequestRef.current += 1;
     setModalOpen(false);
     setEditing(null);
+  }
+
+  const editingProduct = useMemo(() => {
+    if (!editing) return null;
+    return (
+      products.find(
+        (product) =>
+          product.itemId === editing.id ||
+          (editing.recordId != null && product.itemId === editing.recordId),
+      ) ?? null
+    );
+  }, [editing, products]);
+
+  function toggleItemInventoryLimit(enabled: boolean) {
+    if (!editingProduct || !canToggleInventoryLimit) return;
+    const target = editingProduct;
+    setProducts((current) =>
+      current.map((row) =>
+        row.id === target.id
+          ? { ...row, limitOrderQuantityToInventory: enabled }
+          : row,
+      ),
+    );
+    persistLimitOrderQuantityToInventory(enabled, target.id, target.recordId);
+    const pathId = recordRef(target);
+    if (isApiConfigured() && !pathId) {
+      setProducts((current) =>
+        current.map((row) =>
+          row.id === target.id
+            ? { ...row, limitOrderQuantityToInventory: !enabled }
+            : row,
+        ),
+      );
+      persistLimitOrderQuantityToInventory(!enabled, target.id, target.recordId);
+      notifyApiError(
+        new Error("This product is not linked to a server record."),
+        "Failed to update inventory limit.",
+      );
+      return;
+    }
+    if (isApiConfigured() && pathId) {
+      void productsApi
+        .update(pathId, { limitOrderQuantityToInventory: enabled })
+        .catch((error) => {
+          setProducts((current) =>
+            current.map((row) =>
+              row.id === target.id
+                ? { ...row, limitOrderQuantityToInventory: !enabled }
+                : row,
+            ),
+          );
+          persistLimitOrderQuantityToInventory(
+            !enabled,
+            target.id,
+            target.recordId,
+          );
+          notifyApiError(error, "Failed to update inventory limit.");
+        });
+    }
   }
 
   async function handleDeleteItem() {
@@ -850,6 +918,20 @@ export default function ItemsPage() {
         canEditDetails={!editing || canEdit}
         canEditPricing={!editing || canEditPricing}
         canSave={!editing || canEdit || canEditPricing}
+        limitOrderQuantityToInventory={
+          editingProduct?.limitOrderQuantityToInventory ?? false
+        }
+        canToggleInventoryLimit={
+          Boolean(editingProduct) && canToggleInventoryLimit
+        }
+        inventoryLimitHint={
+          editingProduct
+            ? "When this is on, customers cannot order more units than are currently available in inventory."
+            : "Add this item to Products For Sale to limit ordering to available inventory."
+        }
+        onToggleInventoryLimit={
+          editingProduct ? toggleItemInventoryLimit : undefined
+        }
         onSave={async (item) => {
           editRequestRef.current += 1;
           if (itemSaveLock.current) return;
