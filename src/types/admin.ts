@@ -85,6 +85,10 @@ export type AdminCustomer = {
   lastName: string;
   email: string;
   phone: string;
+  street?: string;
+  apt?: string;
+  city?: string;
+  state?: string;
   shortLocation: string;
   fullAddress: string;
   orderQuantity: number;
@@ -138,6 +142,7 @@ export type RolePermissions = {
 
   accessCustomers: boolean;
   customersViewDetails: boolean;
+  customersEdit: boolean;
 
   accessCustomerOrders: boolean;
   customerOrdersViewDetails: boolean;

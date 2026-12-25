@@ -68,7 +68,7 @@ import {
   formatExpectedDelivery,
   parseDeliveryDateId,
   deliveryWeekId,
-  earliestCurrentChipId,
+  earliestCarouselChipId,
   shiftCurrentWeekId,
   toDeliveryDateId,
   upcomingWednesday,
@@ -1933,7 +1933,7 @@ export default function DistributorDeliveriesPage() {
           <div className={cn("relative z-30 shrink-0", DATE_NAV_GROUP)}>
             <DateNavButton
               aria-label="Previous dates"
-              disabled={chipCenter <= earliestCurrentChipId(chipCenter)}
+              disabled={chipCenter <= earliestCarouselChipId(chipCenter)}
               onClick={() => shiftChipWindow(-1)}
             >
               <ChevronLeft size={14} />
@@ -1953,7 +1953,7 @@ export default function DistributorDeliveriesPage() {
             </DateNavButton>
             {calendarOpen ? (
               <DeliveryDateCalendar
-                disablePast
+                minDateId={earliestCarouselChipId(chipCenter)}
                 dateCounts={dateCounts}
                 deliveryWeekdays={WEDNESDAY_WEEKDAYS}
                 selectedDateId={chipCenter}

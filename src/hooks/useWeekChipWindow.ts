@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { DATE_CHIP_WIDTH } from "@/components/shared/DeliveryDateChip";
 import {
-  earliestCurrentChipId,
+  earliestCarouselChipId,
   shiftDateId,
   weekChips,
   weeksBetween,
@@ -25,17 +25,14 @@ function nextStart(start: string, activeDateId: string, capacity: number) {
 
 /**
  * Weekly date chips that fill the row they render in, up to the nav buttons.
- * By default dates before today are left out and the row fills forward from the
- * current week. Pass `allowPast` to keep past weeks reachable (Customer Orders).
+ * Chips may go back 3 weeks from the current week; older dates are left out.
  * Attach `chipRowRef` to the chip scroll container. The window holds still while the
  * active week is visible, slides one week when it steps past an edge, and recenters on jumps.
  */
 export function useWeekChipWindow(
   activeDateId: string,
   counts: ReadonlyMap<string, number>,
-  options?: { allowPast?: boolean },
 ) {
-  const allowPast = options?.allowPast === true;
   const [row, setRow] = useState<HTMLElement | null>(null);
   const [capacity, setCapacity] = useState(INITIAL_CAPACITY);
   const [range, setRange] = useState(() => ({
@@ -59,7 +56,7 @@ export function useWeekChipWindow(
     return () => observer.disconnect();
   }, [row]);
 
-  const floor = allowPast ? null : earliestCurrentChipId(activeDateId);
+  const floor = earliestCarouselChipId(activeDateId);
   const unclamped =
     range.capacity === capacity
       ? nextStart(range.start, activeDateId, capacity)

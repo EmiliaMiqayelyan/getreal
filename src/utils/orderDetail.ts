@@ -11,6 +11,8 @@ import { normalizeUnavailableReason } from "@/utils/unavailableProducts";
 
 export type OrderDetailItem = {
   name: string;
+  /** Catalog source / farm name for this line. */
+  sourceName: string;
   qty: number;
   unit: string;
   unitPrice: number;
@@ -150,6 +152,16 @@ export function orderUnavailableItems(
   });
 }
 
+function readSourceName(record: Record<string, unknown>) {
+  const nested = asRecord(record.source);
+  return (
+    readString(record.sourceName) ||
+    readString(record.source_name) ||
+    readString(nested?.name) ||
+    (typeof record.source === "string" ? record.source.trim() : "")
+  );
+}
+
 export function orderLineItems(order: ApiOrder): OrderDetailItem[] {
   return (order.items ?? []).map((line) => {
     const record = line as ApiOrderItem & Record<string, unknown>;
@@ -160,6 +172,7 @@ export function orderLineItems(order: ApiOrder): OrderDetailItem[] {
         readString(record.itemName) ||
         publicCode(line.productId) ||
         "N/A",
+      sourceName: readSourceName(record),
       qty: readNumber(record.quantity) ?? 0,
       unit: readString(record.unit) || "Each",
       unitPrice:

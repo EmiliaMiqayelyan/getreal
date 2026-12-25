@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Flag, X } from "lucide-react";
 
+import { EditCustomerModal } from "@/components/customers/EditCustomerModal";
 import { Header } from "@/components/layout/AdminHeader";
 import { ExportButton } from "@/components/shared/ExportButton";
 import { LocationHover } from "@/components/shared/LocationHover";
@@ -37,9 +38,17 @@ import type {
   AdminCustomerOrderStatus,
 } from "@/types/admin";
 import { cn } from "@/utils/cn";
-import { isUuid } from "@/utils/entityIds";
+import { isUuid, recordRef } from "@/utils/entityIds";
 import { downloadCsvFile, exportFilename } from "@/utils/csvExport";
-import { resolveFullAddress } from "@/utils/format";
+import {
+  formatCityState,
+  formatFullAddress,
+  resolveFullAddress,
+} from "@/utils/format";
+import {
+  customerFormFromRecord,
+  type CustomerFormValues,
+} from "@/utils/customerForm";
 import { readOrderCoolerIds } from "@/utils/orderDetail";
 import { paginatedListTotal } from "@/utils/listCounts";
 
@@ -396,8 +405,62 @@ type SelectedOrder = {
 
 const ORDER_ROW =
   "grid grid-cols-[148px_120px_112px_128px_minmax(24px,1fr)_84px_52px] items-center gap-x-6 px-4";
+const EDIT_LINK =
+  "cursor-pointer text-[13px] font-semibold text-[#2165D4] hover:underline";
 const GRID_ARROW =
-  "grid grid-cols-[28px_96px_minmax(0,1.1fr)_minmax(0,1.3fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_40px_72px_76px_88px] items-center gap-x-3 px-4";
+  "grid grid-cols-[28px_96px_minmax(0,1.1fr)_minmax(0,1.3fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_40px_72px_76px_88px_48px] items-center gap-x-3 px-4";
+
+function mergeCustomerProfile(
+  current: AdminCustomer,
+  mapped: AdminCustomer,
+): AdminCustomer {
+  return {
+    ...current,
+    firstName: mapped.firstName,
+    lastName: mapped.lastName,
+    email: mapped.email,
+    phone: mapped.phone,
+    street: mapped.street,
+    apt: mapped.apt,
+    city: mapped.city,
+    state: mapped.state,
+    shortLocation: mapped.shortLocation,
+    fullAddress: mapped.fullAddress,
+    blocked: mapped.blocked,
+    subscribed: mapped.subscribed,
+    zip: mapped.zip,
+    recordId: mapped.recordId ?? current.recordId,
+  };
+}
+
+function customerFromForm(
+  current: AdminCustomer,
+  values: CustomerFormValues,
+): AdminCustomer {
+  const shortLocation = formatCityState(values.city, values.state);
+  return {
+    ...current,
+    firstName: values.firstName || "N/A",
+    lastName: values.lastName,
+    email: values.email,
+    phone: values.phone,
+    street: values.street || undefined,
+    apt: values.apt || undefined,
+    city: values.city || undefined,
+    state: values.state || undefined,
+    zip: values.zip || undefined,
+    shortLocation,
+    fullAddress: formatFullAddress({
+      street: values.street,
+      apt: values.apt,
+      city: values.city,
+      state: values.state,
+      zip: values.zip,
+    }),
+    blocked: values.blocked,
+    subscribed: values.subscribed,
+  };
+}
 
 function OrderDetailDrawer({
   selected,
@@ -750,14 +813,18 @@ function CustomerTable({
   expandedId,
   detailLoadingId,
   canViewDetails = true,
+  canEdit = false,
   onToggle,
+  onEdit,
   onViewOrder,
 }: {
   customers: AdminCustomer[];
   expandedId: string | null;
   detailLoadingId: string | null;
   canViewDetails?: boolean;
+  canEdit?: boolean;
   onToggle: (id: string) => void;
+  onEdit: (customer: AdminCustomer) => void;
   onViewOrder: (customer: AdminCustomer, order: AdminCustomerOrder) => void;
 }) {
   if (!customers.length) {
@@ -845,6 +912,16 @@ function CustomerTable({
                       {dayAbbrev(customer.deliveryDay)}
                     </span>
                   </div>
+                  {canEdit ? (
+                    <button
+                      type="button"
+                      onClick={() => onEdit(customer)}
+                      className={cn(EDIT_LINK, "mt-2")}
+                      aria-label={`Edit ${customer.firstName} ${customer.lastName}`}
+                    >
+                      Edit
+                    </button>
+                  ) : null}
                 </div>
               </div>
               {open ? (
@@ -881,6 +958,7 @@ function CustomerTable({
               <div className="min-w-0 whitespace-nowrap">Total</div>
               <div className="min-w-0 whitespace-nowrap">Last Order</div>
               <div className="min-w-0 whitespace-nowrap">Delivery Day</div>
+              <div className="min-w-0" />
             </div>
 
             {customers.map((customer, index) => {
@@ -967,6 +1045,18 @@ function CustomerTable({
                         {dayAbbrev(customer.deliveryDay)}
                       </span>
                     </div>
+                    {canEdit ? (
+                      <button
+                        type="button"
+                        onClick={() => onEdit(customer)}
+                        className={cn(EDIT_LINK, "justify-self-end")}
+                        aria-label={`Edit ${customer.firstName} ${customer.lastName}`}
+                      >
+                        Edit
+                      </button>
+                    ) : (
+                      <span />
+                    )}
                   </div>
 
                   {open ? (
@@ -992,8 +1082,9 @@ export default function CustomersPage() {
   useDocumentTitle("Customers");
   const { sessionPermissions } = useRolesUsers();
   const canViewDetails = sessionPermissions.customersViewDetails;
+  const canEdit = sessionPermissions.customersEdit;
 
-  const { notifyApiError } = useApiFeedback();
+  const { notifyApiError, showSuccess } = useApiFeedback();
   const apiConfigured = isApiConfigured();
   const [customers, setCustomers] = useState(() =>
     apiConfigured ? [] : ADMIN_CUSTOMERS,
@@ -1006,6 +1097,10 @@ export default function CustomersPage() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [detailLoadingId, setDetailLoadingId] = useState<string | null>(null);
   const [selected, setSelected] = useState<SelectedOrder | null>(null);
+  const [editing, setEditing] = useState<AdminCustomer | null>(null);
+  const [editLoading, setEditLoading] = useState(false);
+  const [editSaving, setEditSaving] = useState(false);
+  const editRequestRef = useRef(0);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(() =>
     apiConfigured ? 0 : ADMIN_CUSTOMERS.length,
@@ -1188,6 +1283,116 @@ export default function CustomersPage() {
     ? !listExhausted && customers.length < total
     : localWindow.hasMore;
 
+  function closeEdit() {
+    if (editSaving) return;
+    editRequestRef.current += 1;
+    setEditing(null);
+    setEditLoading(false);
+  }
+
+  function openEdit(customer: AdminCustomer) {
+    const requestId = ++editRequestRef.current;
+    setEditing(customer);
+    const pathId = recordRef(customer);
+    if (!apiConfigured || !pathId) {
+      setEditLoading(false);
+      return;
+    }
+    setEditLoading(true);
+    void usersApi
+      .getById(pathId)
+      .then((remote) => {
+        if (requestId !== editRequestRef.current) return;
+        const mapped = mapApiUserToAdminCustomer(remote, 0);
+        setEditing((current) =>
+          current?.id === customer.id
+            ? mergeCustomerProfile(current, mapped)
+            : current,
+        );
+        setCustomers((current) =>
+          current.map((row) =>
+            row.id === customer.id ? mergeCustomerProfile(row, mapped) : row,
+          ),
+        );
+      })
+      .catch((error) => {
+        if (requestId !== editRequestRef.current) return;
+        notifyApiError(error, "Failed to load customer details.");
+      })
+      .finally(() => {
+        if (requestId !== editRequestRef.current) return;
+        setEditLoading(false);
+      });
+  }
+
+  async function saveCustomer(values: CustomerFormValues) {
+    if (!editing) return;
+    const snapshot = editing;
+    const nextCustomer = customerFromForm(snapshot, values);
+    setEditSaving(true);
+    setCustomers((current) =>
+      current.map((row) => (row.id === snapshot.id ? nextCustomer : row)),
+    );
+
+    if (!apiConfigured) {
+      setEditing(null);
+      setEditSaving(false);
+      showSuccess("Customer updated.");
+      return;
+    }
+
+    const pathId = recordRef(snapshot);
+    if (!pathId) {
+      setCustomers((current) =>
+        current.map((row) => (row.id === snapshot.id ? snapshot : row)),
+      );
+      setEditSaving(false);
+      notifyApiError(
+        new Error("This customer is not linked to a server record."),
+        "Failed to update customer.",
+      );
+      return;
+    }
+
+    const name = [values.firstName, values.lastName].filter(Boolean).join(" ");
+    const previous = customerFormFromRecord(snapshot);
+    try {
+      const updated = await usersApi.update(pathId, {
+        name,
+        firstName: values.firstName,
+        lastName: values.lastName,
+        ...(values.email !== previous.email.trim()
+          ? { email: values.email }
+          : {}),
+        phoneNumber: values.phone,
+        address: values.street,
+        aptUnit: values.apt,
+        city: values.city,
+        state: values.state,
+        // Customer ZIP updates are checked against the delivery list.
+        ...(values.zip !== previous.zip.trim() ? { zipCode: values.zip } : {}),
+        isSubscribed: values.subscribed,
+        isBlocked: values.blocked,
+      });
+      const mapped = mergeCustomerProfile(
+        nextCustomer,
+        mapApiUserToAdminCustomer(updated, 0),
+      );
+      setCustomers((current) =>
+        current.map((row) => (row.id === snapshot.id ? mapped : row)),
+      );
+      setEditing(null);
+      showSuccess("Customer updated.");
+    } catch (error) {
+      setCustomers((current) =>
+        current.map((row) => (row.id === snapshot.id ? snapshot : row)),
+      );
+      notifyApiError(error, "Failed to update customer.");
+    } finally {
+      setEditSaving(false);
+    }
+  }
+
   function loadMoreCustomers() {
     if (apiConfigured) {
       if (loadLock.current || listExhausted || customers.length >= total)
@@ -1338,9 +1543,11 @@ export default function CustomersPage() {
                   expandedId={expandedId}
                   detailLoadingId={detailLoadingId}
                   canViewDetails={canViewDetails}
+                  canEdit={canEdit}
                   onToggle={(id) =>
                     setExpandedId((current) => (current === id ? null : id))
                   }
+                  onEdit={openEdit}
                   onViewOrder={(customer, order) =>
                     setSelected({ customer, order })
                   }
@@ -1359,9 +1566,11 @@ export default function CustomersPage() {
                   expandedId={expandedId}
                   detailLoadingId={detailLoadingId}
                   canViewDetails={canViewDetails}
+                  canEdit={canEdit}
                   onToggle={(id) =>
                     setExpandedId((current) => (current === id ? null : id))
                   }
+                  onEdit={openEdit}
                   onViewOrder={(customer, order) =>
                     setSelected({ customer, order })
                   }
@@ -1387,6 +1596,15 @@ export default function CustomersPage() {
           onClose={() => setSelected(null)}
         />
       ) : null}
+
+      <EditCustomerModal
+        open={Boolean(editing)}
+        customer={editing}
+        loading={editLoading}
+        saving={editSaving}
+        onClose={closeEdit}
+        onSave={saveCustomer}
+      />
     </div>
   );
 }

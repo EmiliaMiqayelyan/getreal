@@ -57,7 +57,7 @@ import {
 import {
   deliveryDateIdFromValue,
   formatTodayLabel,
-  earliestCurrentChipId,
+  earliestCarouselChipId,
   parseDeliveryDateId,
   shiftCurrentWeekId,
   toDeliveryDateId,
@@ -636,7 +636,7 @@ export default function PackerManagerPage() {
           <div className={cn("relative z-30 shrink-0", DATE_NAV_GROUP)}>
             <DateNavButton
               aria-label="Previous dates"
-              disabled={activeDateId <= earliestCurrentChipId(activeDateId)}
+              disabled={activeDateId <= earliestCarouselChipId(activeDateId)}
               onClick={() => cycleChip(-1)}
             >
               <ChevronLeft size={14} />
@@ -657,7 +657,7 @@ export default function PackerManagerPage() {
 
             {calendarOpen ? (
               <DeliveryDateCalendar
-                disablePast
+                minDateId={earliestCarouselChipId(activeDateId)}
                 dateCounts={deliveryCounts}
                 selectedDateId={activeDateId}
                 initialMonth={parseDeliveryDateId(activeDateId) ?? new Date()}

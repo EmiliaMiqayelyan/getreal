@@ -111,7 +111,7 @@ import {
   deliveryWeekId,
   formatExpectedDelivery,
   parseDeliveryDateId,
-  earliestCurrentChipId,
+  earliestCarouselChipId,
   shiftCurrentWeekId,
   toDeliveryDateId,
   upcomingWednesday,
@@ -1536,7 +1536,7 @@ export default function ProductOrdersPage() {
                     aria-label="Previous dates"
                     disabled={
                       activeDeliveryDateId <=
-                      earliestCurrentChipId(activeDeliveryDateId)
+                      earliestCarouselChipId(activeDeliveryDateId)
                     }
                     onClick={() => shiftDeliveryDate(-1)}
                   >
@@ -1557,7 +1557,7 @@ export default function ProductOrdersPage() {
                   </DateNavButton>
                   {calendarOpen ? (
                     <DeliveryDateCalendar
-                      disablePast
+                      minDateId={earliestCarouselChipId(activeDeliveryDateId)}
                       dateCounts={deliveryCounts}
                       deliveryWeekdays={WEDNESDAY_WEEKDAYS}
                       selectedDateId={activeDeliveryDateId}

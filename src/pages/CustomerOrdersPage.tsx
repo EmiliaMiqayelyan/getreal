@@ -59,7 +59,8 @@ import {
   isWednesdayDateId,
   parseDeliveryDateId,
   deliveryWeekId,
-  shiftDateId,
+  earliestCarouselChipId,
+  shiftCurrentWeekId,
   toDeliveryDateId,
   upcomingWednesday,
   WEDNESDAY_WEEKDAYS,
@@ -1581,7 +1582,6 @@ export default function CustomerOrdersPage() {
   const { chipRowRef, chips: deliveryChips } = useWeekChipWindow(
     chipAnchorDateId,
     deliveryCounts,
-    { allowPast: true },
   );
 
   const filteredActive = useMemo(
@@ -1771,7 +1771,7 @@ export default function CustomerOrdersPage() {
   }
 
   function shiftDeliveryDate(delta: number) {
-    commitDeliveryDate(shiftDateId(chipAnchorDateId, delta * 7));
+    commitDeliveryDate(shiftCurrentWeekId(chipAnchorDateId, delta));
   }
 
   function loadMoreActive() {
@@ -2109,6 +2109,9 @@ export default function CustomerOrdersPage() {
                 >
                   <DateNavButton
                     aria-label="Previous dates"
+                    disabled={
+                      chipAnchorDateId <= earliestCarouselChipId(chipAnchorDateId)
+                    }
                     onClick={() => shiftDeliveryDate(-1)}
                   >
                     <ChevronLeft size={14} />
@@ -2130,6 +2133,7 @@ export default function CustomerOrdersPage() {
                   {calendarOpen ? (
                     <DeliveryDateCalendar
                       deliveryWeekdays={WEDNESDAY_WEEKDAYS}
+                      minDateId={earliestCarouselChipId(chipAnchorDateId)}
                       dateCounts={deliveryCounts}
                       selectedDateId={appliedDateId}
                       onSelectDate={commitDeliveryDate}

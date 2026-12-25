@@ -17,7 +17,7 @@ const DETAIL_LABEL =
   "text-[11px] font-medium tracking-[0.04em] text-[#9AA0A6] uppercase";
 const DETAIL_VALUE = "mt-1 text-[13px] text-[#111118]";
 const DETAIL_COLUMNS =
-  "grid grid-cols-[minmax(0,1.7fr)_44px_minmax(108px,1fr)_72px] items-center gap-3 px-4";
+  "grid grid-cols-[minmax(0,1.25fr)_minmax(0,0.95fr)_40px_minmax(96px,1fr)_68px] items-center gap-2 px-4";
 
 /** Slide-over order details. The parent must be `relative`. */
 export function OrderDetailPanel({
@@ -51,7 +51,7 @@ export function OrderDetailPanel({
       className={cn(
         "z-40 flex flex-col bg-white",
         mdUp
-          ? "absolute top-[52px] right-0 bottom-0 w-full max-w-[560px] border-l border-[#ECECEC] shadow-[-8px_0_24px_rgba(0,0,0,0.06)]"
+          ? "absolute top-[52px] right-0 bottom-0 w-full max-w-[640px] border-l border-[#ECECEC] shadow-[-8px_0_24px_rgba(0,0,0,0.06)]"
           : "fixed inset-0 max-w-none border-0 shadow-[0_0_0_100vmax_rgba(0,0,0,0.35)]",
       )}
     >
@@ -92,6 +92,7 @@ export function OrderDetailPanel({
             )}
           >
             <div>Item</div>
+            <div>Source</div>
             <div>Qty</div>
             <div>Unit Price</div>
             <div className="text-right">Total</div>
@@ -105,11 +106,13 @@ export function OrderDetailPanel({
           ) : (
           order.items.map((item, itemIndex) => {
             const label = item.name;
+            const sourceLabel = display(item.sourceName);
             const lineTotal = currency(item.qty * item.unitPrice);
             return (
               <div key={`${order.id}-${itemIndex}`}>
                 <div className="space-y-1 border-b border-[#E6E6E8] bg-white px-4 py-3 text-[13px] text-[#111118] sm:hidden">
                   <div className="font-medium break-words">{label}</div>
+                  <div className="text-[12px] text-[#6D6F7B]">{sourceLabel}</div>
                   <div className="flex flex-wrap gap-x-3 text-[12px] text-[#6D6F7B]">
                     <span>Qty {item.qty}</span>
                     <span>
@@ -128,6 +131,9 @@ export function OrderDetailPanel({
                   )}
                 >
                   <div className="min-w-0 break-words">{label}</div>
+                  <div className="min-w-0 break-words text-[#6D6F7B]">
+                    {sourceLabel}
+                  </div>
                   <div>{item.qty}</div>
                   <div className="whitespace-nowrap">
                     <span>{currency(item.unitPrice)}</span>

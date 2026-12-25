@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import {
   Area,
   AreaChart,
@@ -10,112 +10,29 @@ import {
 } from "recharts";
 import {
   ArrowUpRight,
-  Calendar,
-  ChevronDown,
   Clock,
   DollarSign,
   Package,
   ShoppingCart,
-  Truck,
   TrendingUp,
+  Truck,
   Users,
 } from "lucide-react";
 import { useNavigate } from "react-router";
 
 import { Header } from "@/components/layout/AdminHeader";
-import { AppLoader } from "@/components/ui/AppLoader";
-import { Button } from "@/components/ui/Button";
-import { Select } from "@/components/ui/Select";
 import { ROUTES } from "@/constants";
-import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import {
-  dashboardApi,
-  getQuickBooksAuthUrl,
-  isApiConfigured,
-} from "@/lib/api";
+  DASHBOARD_ORDER_STATUS,
+  DASHBOARD_ORDERS_CHART,
+  DASHBOARD_REVENUE_CHART,
+  DASHBOARD_STATS,
+  DASHBOARD_TOP_CUSTOMERS,
+  type ChartMode,
+  type ChartPoint,
+} from "@/data/dashboardMock";
+import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { cn } from "@/utils/cn";
-
-type ChartMode = "daily" | "weekly" | "monthly";
-
-const MISSING = "N/A";
-
-function readStat(
-  stats: Record<string, unknown> | null,
-  keys: string[],
-): unknown {
-  if (!stats) return undefined;
-  const pools: Record<string, unknown>[] = [stats];
-  for (const value of Object.values(stats)) {
-    if (value && typeof value === "object" && !Array.isArray(value)) {
-      pools.push(value as Record<string, unknown>);
-    }
-  }
-  for (const pool of pools) {
-    for (const key of keys) {
-      const value = pool[key];
-      if (value != null && value !== "") return value;
-    }
-  }
-  return undefined;
-}
-
-function formatCount(value: unknown) {
-  if (typeof value === "number" && Number.isFinite(value)) return String(value);
-  if (typeof value === "string" && value.trim()) return value.trim();
-  return MISSING;
-}
-
-function formatMoney(value: unknown) {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value.toLocaleString("en-US", {
-      style: "currency",
-      currency: "USD",
-    });
-  }
-  if (typeof value === "string" && value.trim()) {
-    const trimmed = value.trim();
-    if (trimmed.startsWith("$")) return trimmed;
-    const numeric = Number(trimmed.replace(/,/g, ""));
-    if (Number.isFinite(numeric)) {
-      return numeric.toLocaleString("en-US", {
-        style: "currency",
-        currency: "USD",
-      });
-    }
-    return trimmed;
-  }
-  return MISSING;
-}
-
-type TopCustomer = {
-  id: string;
-  name: string;
-  orders: string;
-};
-
-function readTopCustomers(
-  stats: Record<string, unknown> | null,
-): TopCustomer[] {
-  const raw = readStat(stats, ["topCustomers", "top_customers"]);
-  if (!Array.isArray(raw)) return [];
-  return raw.map((entry, index) => {
-    const row =
-      entry && typeof entry === "object"
-        ? (entry as Record<string, unknown>)
-        : {};
-    const name = String(
-      row.name ??
-        row.customerName ??
-        [row.firstName, row.lastName].filter(Boolean).join(" "),
-    ).trim();
-    const orders = row.orderQuantity ?? row.orders ?? row.orderCount;
-    return {
-      id: String(row.id ?? index),
-      name: name || MISSING,
-      orders: orders == null || orders === "" ? MISSING : String(orders),
-    };
-  });
-}
 
 function ChartToggle({
   value,
@@ -155,14 +72,12 @@ function AreaChartCard({
   mode,
   onModeChange,
   yFormatter,
-  loading = false,
 }: {
   title: string;
-  data: { name: string; value: number }[];
+  data: ChartPoint[];
   mode: ChartMode;
   onModeChange: (mode: ChartMode) => void;
   yFormatter?: (value: number) => string;
-  loading?: boolean;
 }) {
   const gradientId = `grad-${title.replace(/\s+/g, "-").toLowerCase()}`;
 
@@ -173,16 +88,12 @@ function AreaChartCard({
         <ChartToggle value={mode} onChange={onModeChange} />
       </div>
 
-      <div className="h-[220px]">
-        {loading ? (
-          <AppLoader variant="section" label="Loading chart" className="h-full min-h-0 py-0" />
-        ) : data.length === 0 ? (
-          <div className="flex h-full items-center justify-center text-[13px] text-[#8A8A8A]">
-            {MISSING}
-          </div>
-        ) : (
+      <div className="h-[240px]">
         <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+          <AreaChart
+            data={data}
+            margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
+          >
             <defs>
               <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor="#28402B" stopOpacity={0.28} />
@@ -235,256 +146,132 @@ function AreaChartCard({
             />
           </AreaChart>
         </ResponsiveContainer>
-        )}
       </div>
     </section>
   );
 }
 
 export default function DashboardPage() {
-  useDocumentTitle("Dashboard Report");
+  useDocumentTitle("Dashboard");
 
   const navigate = useNavigate();
   const [ordersMode, setOrdersMode] = useState<ChartMode>("daily");
   const [revenueMode, setRevenueMode] = useState<ChartMode>("daily");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [apiStats, setApiStats] = useState<Record<string, unknown> | null>(
-    null,
-  );
-  const [ordersChartApi, setOrdersChartApi] = useState<
-    { name: string; value: number }[] | null
-  >(null);
-  const [revenueChartApi, setRevenueChartApi] = useState<
-    { name: string; value: number }[] | null
-  >(null);
-  const [loading, setLoading] = useState(() => isApiConfigured());
-  const [ordersChartLoading, setOrdersChartLoading] = useState(() =>
-    isApiConfigured(),
-  );
-  const [revenueChartLoading, setRevenueChartLoading] = useState(() =>
-    isApiConfigured(),
-  );
 
-  useEffect(() => {
-    if (!isApiConfigured()) {
-      setLoading(false);
-      return;
-    }
-    let cancelled = false;
+  const statCards = [
+    {
+      title: "Total Revenue",
+      value: DASHBOARD_STATS.totalRevenue,
+      subtitle: "All time revenue",
+      icon: DollarSign,
+      iconBg: "bg-[#E8F2EA]",
+      iconColor: "text-[#28402B]",
+    },
+    {
+      title: "Total Expenses",
+      value: DASHBOARD_STATS.totalExpenses,
+      subtitle: "From product orders",
+      icon: TrendingUp,
+      iconBg: "bg-[#FDECEC]",
+      iconColor: "text-[#E25B5B]",
+      onClick: () => navigate(ROUTES.productOrders),
+    },
+    {
+      title: "Total Orders",
+      value: DASHBOARD_STATS.totalOrders,
+      subtitle: "Total customer orders",
+      icon: ShoppingCart,
+      iconBg: "bg-[#FFF0E8]",
+      iconColor: "text-[#F57850]",
+      onClick: () => navigate(ROUTES.customerOrders),
+    },
+    {
+      title: "Total Customers",
+      value: DASHBOARD_STATS.totalCustomers,
+      subtitle: "Active customers",
+      icon: Users,
+      iconBg: "bg-[#EAF1FB]",
+      iconColor: "text-[#4B7CC9]",
+      onClick: () => navigate(ROUTES.customers),
+    },
+  ];
 
-    async function loadStats() {
-      try {
-        const stats = await dashboardApi.getStats();
-        if (cancelled) return;
-        setApiStats(stats && typeof stats === "object" ? stats : null);
-      } catch {
-        if (!cancelled) setApiStats(null);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-
-    void loadStats();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!isApiConfigured()) {
-      setOrdersChartLoading(false);
-      return;
-    }
-    let cancelled = false;
-    setOrdersChartLoading(true);
-
-    async function loadOrdersChart() {
-      try {
-        const ordersChart = await dashboardApi.getChart(ordersMode);
-        if (cancelled) return;
-        setOrdersChartApi(
-          Array.isArray(ordersChart)
-            ? ordersChart.map((point) => ({
-                name: String(point.name ?? point.label ?? MISSING),
-                value: Number(point.value ?? point.total ?? 0),
-              }))
-            : [],
-        );
-      } catch {
-        if (!cancelled) setOrdersChartApi(null);
-      } finally {
-        if (!cancelled) setOrdersChartLoading(false);
-      }
-    }
-
-    void loadOrdersChart();
-    return () => {
-      cancelled = true;
-    };
-  }, [ordersMode]);
-
-  useEffect(() => {
-    if (!isApiConfigured()) {
-      setRevenueChartLoading(false);
-      return;
-    }
-    let cancelled = false;
-    setRevenueChartLoading(true);
-
-    async function loadRevenueChart() {
-      try {
-        const revenueChart = await dashboardApi.getChart(revenueMode);
-        if (cancelled) return;
-        setRevenueChartApi(
-          Array.isArray(revenueChart)
-            ? revenueChart.map((point) => ({
-                name: String(point.name ?? point.label ?? MISSING),
-                value: Number(point.value ?? point.total ?? 0),
-              }))
-            : [],
-        );
-      } catch {
-        if (!cancelled) setRevenueChartApi(null);
-      } finally {
-        if (!cancelled) setRevenueChartLoading(false);
-      }
-    }
-
-    void loadRevenueChart();
-    return () => {
-      cancelled = true;
-    };
-  }, [revenueMode]);
-
-  const ordersChartData = ordersChartApi ?? [];
-  const revenueChartData = revenueChartApi ?? [];
-
-  const statCards = useMemo(
-    () => [
-      {
-        title: "Total Revenue",
-        value: formatMoney(
-          readStat(apiStats, ["totalRevenue", "revenue"]),
-        ),
-        subtitle: "All time revenue",
-        icon: DollarSign,
-        iconBg: "bg-[#E8F2EA]",
-        iconColor: "text-[#28402B]",
-      },
-      {
-        title: "Total Expenses",
-        value: formatMoney(
-          readStat(apiStats, ["totalExpenses", "expenses"]),
-        ),
-        subtitle: "From product orders",
-        icon: TrendingUp,
-        iconBg: "bg-[#FDECEC]",
-        iconColor: "text-[#E25B5B]",
-        onClick: () => navigate(ROUTES.productOrders),
-      },
-      {
-        title: "Total Orders",
-        value: formatCount(
-          readStat(apiStats, ["totalOrders", "orderCount"]),
-        ),
-        subtitle: "Total customer orders",
-        icon: ShoppingCart,
-        iconBg: "bg-[#FFF0E8]",
-        iconColor: "text-[#F57850]",
-        onClick: () => navigate(ROUTES.customerOrders),
-      },
-      {
-        title: "Total Customers",
-        value: formatCount(
-          readStat(apiStats, ["totalCustomers", "customerCount"]),
-        ),
-        subtitle: "Active customers",
-        icon: Users,
-        iconBg: "bg-[#EAF1FB]",
-        iconColor: "text-[#4B7CC9]",
-        onClick: () => navigate(ROUTES.customers),
-      },
-    ],
-    [apiStats, navigate],
-  );
-
-  const topCustomers = useMemo(() => readTopCustomers(apiStats), [apiStats]);
+  const statusRows = [
+    {
+      label: "Requests",
+      value: DASHBOARD_ORDER_STATUS.requests,
+      icon: Clock,
+      iconBg: "bg-[#FFF0E8]",
+      iconColor: "text-[#E07A4F]",
+    },
+    {
+      label: "Packing & Ready",
+      value: DASHBOARD_ORDER_STATUS.packingReady,
+      icon: Package,
+      iconBg: "bg-[#EAF1FB]",
+      iconColor: "text-[#4B7CC9]",
+    },
+    {
+      label: "On the Way",
+      value: DASHBOARD_ORDER_STATUS.onTheWay,
+      icon: Truck,
+      iconBg: "bg-[#F0EBFA]",
+      iconColor: "text-[#7B5EA7]",
+    },
+  ];
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#FAFAFA]">
-      <Header
-        title="Dashboard Report"
-        toolbar={
-          <div className="flex w-full flex-wrap items-center gap-2 md:flex-nowrap">
-            {isApiConfigured() ? (
-              <Button
-                variant="outline"
-                onClick={() => {
-                  window.location.href = getQuickBooksAuthUrl();
-                }}
-              >
-                QuickBooks
-              </Button>
-            ) : null}
-
-            <Button variant="outline">
-              <Calendar size={14} className="text-muted" />
-              Select Date
-              <ChevronDown size={14} className="text-muted" />
-            </Button>
-
-            <Select
-              value={statusFilter}
-              onChange={setStatusFilter}
-              aria-label="All Statuses"
-              options={[
-                { value: "all", label: "All Statuses" },
-                { value: "requests", label: "Requests" },
-                { value: "packing", label: "Packing & Ready" },
-                { value: "on-the-way", label: "On the Way" },
-              ]}
-            />
-          </div>
-        }
-      />
+      <Header title="Dashboard" />
 
       <div className="flex-1 overflow-auto bg-[#FAFAFA] px-4 py-5 md:px-7 md:py-5">
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
           {statCards.map((card) => {
             const Icon = card.icon;
+            const content = (
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-[13px] font-medium text-[#8A8A8A]">
+                    {card.title}
+                  </p>
+                  <p className="mt-2 text-[26px] font-semibold tracking-tight text-[#111118]">
+                    {card.value}
+                  </p>
+                  <p className="mt-1 text-[12px] text-[#9A9A9A]">
+                    {card.subtitle}
+                  </p>
+                </div>
+                <div
+                  className={cn(
+                    "flex size-10 shrink-0 items-center justify-center rounded-full",
+                    card.iconBg,
+                    card.iconColor,
+                  )}
+                >
+                  <Icon size={18} />
+                </div>
+              </div>
+            );
+
+            if (!card.onClick) {
+              return (
+                <div
+                  key={card.title}
+                  className="rounded-[12px] border border-[#00000014] bg-white p-4 text-left"
+                >
+                  {content}
+                </div>
+              );
+            }
+
             return (
               <button
                 key={card.title}
                 type="button"
                 onClick={card.onClick}
-                className="rounded-[12px] border border-[#00000014] bg-white p-4 text-left"
+                className="rounded-[12px] border border-[#00000014] bg-white p-4 text-left transition-colors hover:bg-[#FCFCFB]"
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="text-[13px] font-medium text-[#8A8A8A]">
-                      {card.title}
-                    </p>
-                    <p className="mt-2 text-[26px] font-semibold tracking-tight text-[#111118]">
-                      {loading ? (
-                        <AppLoader variant="inline" size="sm" label="Loading" />
-                      ) : (
-                        card.value
-                      )}
-                    </p>
-                    <p className="mt-1 text-[12px] text-[#9A9A9A]">
-                      {card.subtitle}
-                    </p>
-                  </div>
-                  <div
-                    className={cn(
-                      "flex size-10 shrink-0 items-center justify-center rounded-full",
-                      card.iconBg,
-                      card.iconColor,
-                    )}
-                  >
-                    <Icon size={18} />
-                  </div>
-                </div>
+                {content}
               </button>
             );
           })}
@@ -494,18 +281,16 @@ export default function DashboardPage() {
           <div className="space-y-4">
             <AreaChartCard
               title="Recent Orders"
-              data={ordersChartData}
+              data={DASHBOARD_ORDERS_CHART[ordersMode]}
               mode={ordersMode}
               onModeChange={setOrdersMode}
-              loading={ordersChartLoading}
             />
             <AreaChartCard
               title="Revenue Overview"
-              data={revenueChartData}
+              data={DASHBOARD_REVENUE_CHART[revenueMode]}
               mode={revenueMode}
               onModeChange={setRevenueMode}
               yFormatter={(value) => `$${value}`}
-              loading={revenueChartLoading}
             />
           </div>
 
@@ -516,43 +301,7 @@ export default function DashboardPage() {
               </h2>
 
               <div className="space-y-1">
-                {[
-                  {
-                    label: "Requests",
-                    value: formatCount(
-                      readStat(apiStats, [
-                        "requests",
-                        "requested",
-                        "requestCount",
-                      ]),
-                    ),
-                    icon: Clock,
-                    iconBg: "bg-[#FFF0E8]",
-                    iconColor: "text-[#E07A4F]",
-                  },
-                  {
-                    label: "Packing & Ready",
-                    value: formatCount(
-                      readStat(apiStats, [
-                        "packing",
-                        "packingReady",
-                        "packingCount",
-                      ]),
-                    ),
-                    icon: Package,
-                    iconBg: "bg-[#EAF1FB]",
-                    iconColor: "text-[#4B7CC9]",
-                  },
-                  {
-                    label: "On the Way",
-                    value: formatCount(
-                      readStat(apiStats, ["onTheWay", "onRoute", "on_route"]),
-                    ),
-                    icon: Truck,
-                    iconBg: "bg-[#F0EBFA]",
-                    iconColor: "text-[#7B5EA7]",
-                  },
-                ].map((row) => {
+                {statusRows.map((row) => {
                   const Icon = row.icon;
                   return (
                     <button
@@ -574,11 +323,7 @@ export default function DashboardPage() {
                         {row.label}
                       </span>
                       <span className="shrink-0 text-[14px] font-semibold text-[#111118]">
-                        {loading ? (
-                          <AppLoader variant="inline" size="sm" label="Loading" />
-                        ) : (
-                          row.value
-                        )}
+                        {row.value}
                       </span>
                     </button>
                   );
@@ -597,23 +342,14 @@ export default function DashboardPage() {
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="text-[13px] font-medium text-[#111118]">
-                    Pending Orders from Distributors
+                    Pending Orders from Suppliers
                   </div>
                   <div className="mt-0.5 text-[11px] text-[#9A9A9A]">
                     Awaiting delivery
                   </div>
                 </div>
                 <span className="shrink-0 text-[14px] font-semibold text-[#111118]">
-                  {loading ? (
-                    <AppLoader variant="inline" size="sm" label="Loading" />
-                  ) : (
-                    formatCount(
-                      readStat(apiStats, [
-                        "pendingDistributorOrders",
-                        "pendingOrders",
-                      ]),
-                    )
-                  )}
+                  {DASHBOARD_ORDER_STATUS.pendingSupplierOrders}
                 </span>
               </button>
             </section>
@@ -626,7 +362,7 @@ export default function DashboardPage() {
                 <button
                   type="button"
                   onClick={() => navigate(ROUTES.customers)}
-                  className="inline-flex items-center gap-0.5 text-[13px] font-medium text-[#111118]"
+                  className="inline-flex items-center gap-0.5 text-[13px] font-medium text-[#2B5B31]"
                 >
                   View All
                   <ArrowUpRight size={13} />
@@ -634,14 +370,7 @@ export default function DashboardPage() {
               </div>
 
               <div className="divide-y divide-[#00000014]">
-                {loading ? (
-                  <AppLoader variant="section" label="Loading customers" className="min-h-0 py-8" />
-                ) : topCustomers.length === 0 ? (
-                  <p className="py-6 text-center text-[13px] text-[#9A9A9A]">
-                    {MISSING}
-                  </p>
-                ) : (
-                  topCustomers.map((customer) => (
+                {DASHBOARD_TOP_CUSTOMERS.map((customer) => (
                   <button
                     key={customer.id}
                     type="button"
@@ -658,8 +387,7 @@ export default function DashboardPage() {
                     </div>
                     <ArrowUpRight size={15} className="text-[#B0B0B0]" />
                   </button>
-                  ))
-                )}
+                ))}
               </div>
             </section>
           </div>

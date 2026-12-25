@@ -1022,15 +1022,17 @@ export default function RolesPage() {
                                       label={group.accessLabel}
                                       {...checkboxProps(group.accessKey)}
                                     />
-                                    <div className="space-y-2.5 border-l border-[#00000014] pl-3">
-                                      {group.actions.map((action) => (
-                                        <PermissionCheckbox
-                                          key={action.key}
-                                          label={action.label}
-                                          {...checkboxProps(action.key)}
-                                        />
-                                      ))}
-                                    </div>
+                                    {group.actions.length > 0 ? (
+                                      <div className="space-y-2.5 border-l border-[#00000014] pl-3">
+                                        {group.actions.map((action) => (
+                                          <PermissionCheckbox
+                                            key={action.key}
+                                            label={action.label}
+                                            {...checkboxProps(action.key)}
+                                          />
+                                        ))}
+                                      </div>
+                                    ) : null}
                                   </div>
                                 </div>
                               ))}

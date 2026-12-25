@@ -169,14 +169,26 @@ export function earliestCurrentChipId(dateId: string, from = new Date()) {
   return toDeliveryDateId(earliest);
 }
 
-/** Move a weekly chip by `deltaWeeks`, never earlier than today. */
+/** How far carousel chips may go before the current delivery week. */
+export const CAROUSEL_PAST_WEEKS = 3;
+
+/** Earliest weekly chip reachable on carousels: current week minus 3 weeks. */
+export function earliestCarouselChipId(dateId: string, from = new Date()) {
+  return shiftDateId(
+    earliestCurrentChipId(dateId, from),
+    -CAROUSEL_PAST_WEEKS * 7,
+    from,
+  );
+}
+
+/** Move a weekly chip by `deltaWeeks`, never earlier than 3 weeks before the current week. */
 export function shiftCurrentWeekId(
   dateId: string,
   deltaWeeks: number,
   from = new Date(),
 ) {
   const next = shiftDateId(dateId, deltaWeeks * 7, from);
-  const floor = earliestCurrentChipId(dateId, from);
+  const floor = earliestCarouselChipId(dateId, from);
   return next < floor ? floor : next;
 }
 

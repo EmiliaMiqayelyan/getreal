@@ -1,5 +1,5 @@
 import { Link, useLocation } from "react-router";
-import { X } from "lucide-react";
+import { LayoutDashboard, X } from "lucide-react";
 import { BrandLogo } from "@/components/layout/BrandLogo";
 import { CountBadge } from "@/components/ui/Badge";
 import { APP_NAME, ROUTES } from "@/constants";
@@ -62,6 +62,15 @@ function SidebarItem({
           alt=""
           className={cn(
             "size-5 shrink-0 [filter:url(#sidebar-icon-solid)]",
+            active ? "opacity-100" : "opacity-40 group-hover:opacity-100",
+          )}
+        />
+      ) : item.icon === "dashboard" ? (
+        <LayoutDashboard
+          size={20}
+          strokeWidth={1.75}
+          className={cn(
+            "size-5 shrink-0",
             active ? "opacity-100" : "opacity-40 group-hover:opacity-100",
           )}
         />
