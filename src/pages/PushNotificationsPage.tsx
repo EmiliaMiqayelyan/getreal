@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { InfiniteScrollSentinel } from "@/components/ui/InfiniteScrollSentinel";
-import { Box, ChevronDown, Plus } from "lucide-react";
+import { PaginationBar } from "@/components/ui/PaginationBar";
+import { Box, ChevronDown, Plus, Upload } from "lucide-react";
 
 import { Header } from "@/components/layout/AdminHeader";
 import { Button, ButtonSpinner } from "@/components/ui/Button";
+import { Checkbox } from "@/components/ui/Checkbox";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { Input } from "@/components/ui/Input";
 import { IdPill } from "@/components/ui/Badge";
@@ -15,16 +16,21 @@ import { ScrollTable } from "@/components/ui/ScrollTable";
 import { SearchField } from "@/components/ui/SearchField";
 import { Select, type SelectOption } from "@/components/ui/Select";
 import { Textarea } from "@/components/ui/Textarea";
+import { DEFAULT_PAGE_LIMIT } from "@/constants/pagination";
 import { PINNED_HEADER, TABLE_HEADER } from "@/constants/table";
+import { useAbortableEffect } from "@/hooks/useAbortableEffect";
 import { useApiFeedback } from "@/hooks/useApiFeedback";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useFloatingMenu } from "@/hooks/useFloatingMenu";
 import { useRolesUsers } from "@/context/RolesUsersContext";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
-import { useLazyWindow } from "@/hooks/useLazyWindow";
+import { usePagedList } from "@/hooks/usePagedList";
 import {
   isApiConfigured,
+  isUploadableImage,
   mapApiNotificationRule,
   notificationRulesApi,
+  uploadImage,
 } from "@/lib/api";
 import type {
   ApiNotificationIcon,
@@ -109,6 +115,10 @@ type Draft = {
   time: string;
   weekday: string;
   isSent: boolean;
+  appDialogVisible: boolean;
+  appDialogHeadline: string;
+  appDialogBody: string;
+  appDialogCoverUrl: string;
 };
 
 function emptyDraft(): Draft {
@@ -129,6 +139,10 @@ function emptyDraft(): Draft {
     time: "09:00",
     weekday: "",
     isSent: false,
+    appDialogVisible: false,
+    appDialogHeadline: "",
+    appDialogBody: "",
+    appDialogCoverUrl: "",
   };
 }
 
@@ -349,7 +363,25 @@ function draftFromNotification(
     time: scheduled.time,
     weekday: item.weekday !== null ? String(item.weekday) : "",
     isSent: item.isSent,
+    appDialogVisible: item.appDialogVisible,
+    appDialogHeadline: item.appDialogHeadline,
+    appDialogBody: item.appDialogBody,
+    appDialogCoverUrl: item.appDialogCoverUrl,
   };
+}
+
+function appDialogPayload(draft: Draft) {
+  return {
+    appDialogVisible: draft.appDialogVisible,
+    appDialogHeadline: draft.appDialogHeadline.trim() || null,
+    appDialogBody: draft.appDialogBody.trim() || null,
+    appDialogCoverUrl: draft.appDialogCoverUrl.trim() || null,
+  };
+}
+
+function dialogFieldsReady(draft: Draft): boolean {
+  if (!draft.appDialogVisible) return true;
+  return Boolean(draft.appDialogHeadline.trim() && draft.appDialogBody.trim());
 }
 
 /** The icons endpoint owns the real address. Send that URL, never a file name. */
@@ -391,6 +423,7 @@ function toPayload(
     scheduleDelay: schedule.scheduleDelay,
     scheduleUnit: schedule.scheduleUnit,
     iconUrl: resolveIconUrl(draft.iconUrl, icons),
+    ...appDialogPayload(draft),
     // Explicit so PATCH heals rules that were mis-labeled as one-time.
     isRepeatable: true,
     mode: "trigger",
@@ -418,6 +451,7 @@ function toOneTimePayload(
     date,
     time,
     iconUrl: resolveIconUrl(draft.iconUrl, icons),
+    ...appDialogPayload(draft),
   };
 }
 
@@ -448,6 +482,7 @@ function toRecurringPayload(
     weekday,
     time,
     iconUrl: resolveIconUrl(draft.iconUrl, icons),
+    ...appDialogPayload(draft),
     mode: "weekly",
     isRepeatable: true,
   };
@@ -632,42 +667,75 @@ export default function PushNotificationsPage() {
   const editRequestRef = useRef(0);
   const [pending, setPending] = useState<null | "save" | "remove">(null);
   const [query, setQuery] = useState("");
+  const debouncedQuery = useDebouncedValue(query.trim(), 300);
   const [triggerFilter, setTriggerFilter] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_LIMIT);
+  const [total, setTotal] = useState(0);
+  const [reloadKey, setReloadKey] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
+  const [coverError, setCoverError] = useState("");
+  const coverFileRef = useRef<File | null>(null);
+  const coverInputRef = useRef<HTMLInputElement>(null);
   const triggerCatalogRef = useRef(triggerCatalog);
   triggerCatalogRef.current = triggerCatalog;
 
-  const loadRules = useCallback(() => {
-    if (!apiConfigured) {
-      setItems([]);
-      setLoading(false);
-      return () => undefined;
-    }
+  const clientFiltersActive = Boolean(triggerFilter);
+  const clientPaged = !apiConfigured || clientFiltersActive;
 
-    const loadId = ++rulesLoadRef.current;
-    let cancelled = false;
-    setLoading(true);
-    void notificationRulesApi
-      .list({ fresh: true })
-      .then((rules) => {
-        if (cancelled || loadId !== rulesLoadRef.current) return;
-        setItems(rules.map(mapApiNotificationRule));
-      })
-      .catch((error) => {
-        if (cancelled) return;
+  const filterKey = `${debouncedQuery}|${triggerFilter}|${pageSize}`;
+  const [activeFilterKey, setActiveFilterKey] = useState(filterKey);
+  if (filterKey !== activeFilterKey) {
+    setActiveFilterKey(filterKey);
+    setPage(1);
+  }
+
+  useAbortableEffect(
+    async (signal) => {
+      if (!apiConfigured) {
+        setItems([]);
+        setLoading(false);
+        return;
+      }
+      const loadId = ++rulesLoadRef.current;
+      setLoading(true);
+      try {
+        if (clientFiltersActive) {
+          const rules = await notificationRulesApi.list({ fresh: true });
+          if (signal.aborted || loadId !== rulesLoadRef.current) return;
+          setItems(rules.map(mapApiNotificationRule));
+          setTotal(rules.length);
+        } else {
+          const result = await notificationRulesApi.listPage({
+            page,
+            limit: pageSize,
+            search: debouncedQuery || undefined,
+            signal,
+          });
+          if (signal.aborted || loadId !== rulesLoadRef.current) return;
+          setItems(result.items.map(mapApiNotificationRule));
+          setTotal(result.total);
+        }
+      } catch (error) {
+        if (signal.aborted) return;
         notifyApiError(error, "Failed to load notifications.");
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [apiConfigured, notifyApiError]);
-
-  useEffect(() => loadRules(), [loadRules]);
+      } finally {
+        if (!signal.aborted && loadId === rulesLoadRef.current) {
+          setLoading(false);
+        }
+      }
+    },
+    [
+      apiConfigured,
+      clientFiltersActive,
+      debouncedQuery,
+      notifyApiError,
+      page,
+      pageSize,
+      reloadKey,
+    ],
+  );
 
   useEffect(() => {
     if (!apiConfigured) return;
@@ -701,10 +769,17 @@ export default function PushNotificationsPage() {
 
   const triggers = useMemo(
     () =>
-      Array.from(new Set(items.map((item) => dataTriggerLabel(item))))
+      Array.from(
+        new Set([
+          "Schedule · Recurring",
+          "Schedule · One Time",
+          ...triggerCatalog.map((entry) => entry.name),
+          ...items.map((item) => dataTriggerLabel(item)),
+        ]),
+      )
         .filter(Boolean)
         .sort(),
-    [items],
+    [items, triggerCatalog],
   );
 
   const filtered = useMemo(() => {
@@ -712,25 +787,42 @@ export default function PushNotificationsPage() {
     return items.filter((item) => {
       const trigger = dataTriggerLabel(item);
       const matchesQuery =
+        !clientPaged ||
         !q ||
         item.id.toLowerCase().includes(q) ||
         trigger.toLowerCase().includes(q) ||
         item.title.toLowerCase().includes(q) ||
         item.body.toLowerCase().includes(q);
-      const matchesTrigger = !triggerFilter || trigger === triggerFilter;
+      const matchesTrigger =
+        !clientPaged || !triggerFilter || trigger === triggerFilter;
       return matchesQuery && matchesTrigger;
     });
-  }, [items, query, triggerFilter]);
+  }, [clientPaged, items, query, triggerFilter]);
 
-  const listWindow = useLazyWindow(filtered, `${query}|${triggerFilter}`);
+  const listWindow = usePagedList(
+    filtered,
+    `${query}|${triggerFilter}|${pageSize}`,
+  );
+  const visibleRows = clientPaged ? listWindow.visible : items;
+  const paginationPage = clientPaged ? listWindow.page : page;
+  const paginationTotal = clientPaged ? listWindow.total : total;
+  const paginationSize = clientPaged ? listWindow.pageSize : pageSize;
+
+  function resetCoverPicker() {
+    coverFileRef.current = null;
+    setCoverError("");
+    if (coverInputRef.current) coverInputRef.current.value = "";
+  }
 
   function openCreate() {
+    resetCoverPicker();
     setDraft(emptyDraft());
     setModalOpen(true);
   }
 
   function openEdit(item: PushNotification) {
     const requestId = ++editRequestRef.current;
+    resetCoverPicker();
     setDraft(draftFromNotification(item, triggerCatalog));
     setModalOpen(true);
     const pathId = recordRef(item);
@@ -759,6 +851,7 @@ export default function PushNotificationsPage() {
     if (pending) return;
     setModalOpen(false);
     setDraft(emptyDraft());
+    resetCoverPicker();
   }
 
   const payload = useMemo(
@@ -774,11 +867,12 @@ export default function PushNotificationsPage() {
     [draft, iconCatalog],
   );
   const canSave =
-    draft.sourceKind === "schedule"
+    dialogFieldsReady(draft) &&
+    (draft.sourceKind === "schedule"
       ? draft.scheduleKind === "recurring"
         ? Boolean(recurringPayload)
         : Boolean(oneTimePayload)
-      : Boolean(payload);
+      : Boolean(payload));
 
   function storeSavedRule(
     saved: ApiNotificationRule,
@@ -805,10 +899,7 @@ export default function PushNotificationsPage() {
   }
 
   async function refreshRules() {
-    const loadId = ++rulesLoadRef.current;
-    const rules = await notificationRulesApi.list({ fresh: true });
-    if (loadId !== rulesLoadRef.current) return;
-    setItems(rules.map(mapApiNotificationRule));
+    setReloadKey((current) => current + 1);
   }
 
   async function removeNotification() {
@@ -828,6 +919,7 @@ export default function PushNotificationsPage() {
       showSuccess("Notification removed.");
       setModalOpen(false);
       setDraft(emptyDraft());
+      resetCoverPicker();
       try {
         await refreshRules();
       } catch (error) {
@@ -857,6 +949,17 @@ export default function PushNotificationsPage() {
 
     setPending("save");
     try {
+      let coverUrl = draft.appDialogCoverUrl.trim();
+      if (coverFileRef.current) {
+        coverUrl = await uploadImage(coverFileRef.current);
+        coverFileRef.current = null;
+        setDraft((current) => ({ ...current, appDialogCoverUrl: coverUrl }));
+      }
+      const dialog = {
+        ...appDialogPayload(draft),
+        appDialogCoverUrl: coverUrl || null,
+      };
+
       let saved: ApiNotificationRule;
       if (savingRecurring && nextRecurring) {
         if (draft.id) {
@@ -877,10 +980,14 @@ export default function PushNotificationsPage() {
             iconUrl: nextRecurring.iconUrl,
             isRepeatable: true,
             mode: "weekly",
+            ...dialog,
           };
           saved = await notificationRulesApi.update(pathId, updateBody);
         } else {
-          saved = await notificationRulesApi.createRecurring(nextRecurring);
+          saved = await notificationRulesApi.createRecurring({
+            ...nextRecurring,
+            ...dialog,
+          });
         }
       } else if (savingOneTime && nextOneTime) {
         if (draft.id) {
@@ -901,10 +1008,14 @@ export default function PushNotificationsPage() {
             iconUrl: nextOneTime.iconUrl,
             isRepeatable: false,
             mode: "one_time",
+            ...dialog,
           };
           saved = await notificationRulesApi.update(pathId, updateBody);
         } else {
-          saved = await notificationRulesApi.createOneTime(nextOneTime);
+          saved = await notificationRulesApi.createOneTime({
+            ...nextOneTime,
+            ...dialog,
+          });
         }
       } else if (nextTrigger) {
         if (draft.id) {
@@ -917,9 +1028,15 @@ export default function PushNotificationsPage() {
               "This notification is not linked to a server record.",
             );
           }
-          saved = await notificationRulesApi.update(pathId, nextTrigger);
+          saved = await notificationRulesApi.update(pathId, {
+            ...nextTrigger,
+            ...dialog,
+          });
         } else {
-          saved = await notificationRulesApi.create(nextTrigger);
+          saved = await notificationRulesApi.create({
+            ...nextTrigger,
+            ...dialog,
+          });
         }
       } else {
         throw new Error("Notification form is incomplete.");
@@ -928,6 +1045,7 @@ export default function PushNotificationsPage() {
       showSuccess(draft.id ? "Notification updated." : "Notification created.");
       setModalOpen(false);
       setDraft(emptyDraft());
+      resetCoverPicker();
       try {
         await refreshRules();
       } catch (error) {
@@ -1061,8 +1179,8 @@ export default function PushNotificationsPage() {
               <div>Last Sent At</div>
               <div aria-hidden />
             </div>
-            {listWindow.visible.map((item, index) => {
-              const isLast = index === listWindow.visible.length - 1;
+            {visibleRows.map((item, index) => {
+              const isLast = index === visibleRows.length - 1;
               return (
                 <div
                   key={item.recordId ?? item.id}
@@ -1127,13 +1245,24 @@ export default function PushNotificationsPage() {
                 No push notifications found
               </div>
             ) : null}
-            <InfiniteScrollSentinel
-              hasMore={listWindow.hasMore}
-              loadedCount={listWindow.loadedCount}
-              onLoadMore={listWindow.loadMore}
-            />
           </ScrollTable>
         )}
+        {!loading ? (
+          <PaginationBar
+            page={paginationPage}
+            total={paginationTotal}
+            pageSize={paginationSize}
+            onPageChange={(nextPage) => {
+              if (clientPaged) listWindow.setPage(nextPage);
+              else setPage(nextPage);
+            }}
+            onPageSizeChange={(nextSize) => {
+              setPageSize(nextSize);
+              setPage(1);
+              listWindow.setPageSize(nextSize);
+            }}
+          />
+        ) : null}
       </div>
 
       <Modal
@@ -1436,6 +1565,135 @@ export default function PushNotificationsPage() {
               setDraft((current) => ({ ...current, iconUrl }))
             }
           />
+
+          <div className="border-t border-[#00000014] pt-5">
+            <p className="mb-3 text-[16px] font-semibold text-[#111118]">
+              Add App Dialog
+            </p>
+            <Checkbox
+              id="notification-app-dialog-visible"
+              label="Make visible"
+              checked={draft.appDialogVisible}
+              onChange={(event) =>
+                setDraft((current) => ({
+                  ...current,
+                  appDialogVisible: event.target.checked,
+                }))
+              }
+            />
+
+            <div className="mt-5">
+              <label
+                className={FIELD_LABEL}
+                htmlFor="notification-dialog-headline"
+              >
+                Dialog Headline
+              </label>
+              <Input
+                id="notification-dialog-headline"
+                value={draft.appDialogHeadline}
+                maxLength={40}
+                onChange={(event) =>
+                  setDraft((current) => ({
+                    ...current,
+                    appDialogHeadline: event.target.value,
+                  }))
+                }
+                aria-label="Dialog Headline"
+                className="w-full"
+              />
+              <p className={FIELD_HINT}>25-40 letters</p>
+            </div>
+
+            <div className="mt-5">
+              <label className={FIELD_LABEL} htmlFor="notification-dialog-body">
+                Body text
+              </label>
+              <Textarea
+                id="notification-dialog-body"
+                value={draft.appDialogBody}
+                maxLength={220}
+                onChange={(event) =>
+                  setDraft((current) => ({
+                    ...current,
+                    appDialogBody: event.target.value,
+                  }))
+                }
+                rows={3}
+                aria-label="Body text"
+                className="min-h-[88px] rounded-[9.38px] border-[#00000014] text-[13px]"
+              />
+              <p className={FIELD_HINT}>220 characters</p>
+            </div>
+
+            <div className="mt-5">
+              <p className={FIELD_LABEL}>Cover Image</p>
+              <div className="flex items-center gap-4">
+                <button
+                  type="button"
+                  onClick={() => coverInputRef.current?.click()}
+                  className="flex h-[88px] w-[120px] shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-dashed border-[#00000014] bg-[#FAFAF8] text-[12px] text-[#8A8A8A]"
+                >
+                  {draft.appDialogCoverUrl ? (
+                    <img
+                      src={draft.appDialogCoverUrl}
+                      alt="Cover"
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    "Upload Image"
+                  )}
+                </button>
+                <Button
+                  variant="dark"
+                  onClick={() => coverInputRef.current?.click()}
+                >
+                  <Upload size={14} strokeWidth={1.75} />
+                  Upload
+                </Button>
+                <input
+                  ref={coverInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = "";
+                    if (!file) return;
+                    if (!isUploadableImage(file)) {
+                      setCoverError("Upload a JPEG, PNG, or WebP image.");
+                      return;
+                    }
+                    setCoverError("");
+                    coverFileRef.current = file;
+                    setDraft((current) => ({
+                      ...current,
+                      appDialogCoverUrl: URL.createObjectURL(file),
+                    }));
+                  }}
+                />
+              </div>
+              {draft.appDialogCoverUrl ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    coverFileRef.current = null;
+                    setCoverError("");
+                    setDraft((current) => ({
+                      ...current,
+                      appDialogCoverUrl: "",
+                    }));
+                  }}
+                  className="mt-2 cursor-pointer text-[13px] font-medium text-[#3B7DC4] hover:underline"
+                >
+                  Remove image
+                </button>
+              ) : null}
+              {coverError ? (
+                <p className="mt-2 text-[12px] text-[#E25B5B]">{coverError}</p>
+              ) : null}
+            </div>
+          </div>
         </div>
       </Modal>
     </div>

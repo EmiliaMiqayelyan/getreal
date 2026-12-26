@@ -77,6 +77,13 @@ export type PackingOrder = {
   coolerIds: string[];
   /** Optional packer notes for the order. */
   packingNotes?: string;
+  /** Unpacked take quantities saved before Cooler Ready. */
+  packingDraft?: {
+    items: {
+      productId: string;
+      picks: PackingPick[];
+    }[];
+  };
   items: PackingLine[];
 };
 

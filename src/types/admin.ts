@@ -55,6 +55,8 @@ export type AdminProductOrder = {
 
 export type AdminCustomerOrderItem = {
   itemName: string;
+  /** Catalog source / farm name shown under the item. */
+  sourceName: string;
   quantity: number;
   unit: string;
   pricePerUnit: number;
@@ -74,7 +76,10 @@ export type AdminCustomerOrder = {
   items: AdminCustomerOrderItem[];
   packerAssigned?: string;
   coolerIds?: string[];
+  packingNotes?: string;
   orderedAt?: string;
+  returnedBottles?: number;
+  bottleCreditApplied?: number;
 };
 
 export type AdminCustomer = {
@@ -94,10 +99,20 @@ export type AdminCustomer = {
   orderQuantity: number;
   lastOrderedDate: string;
   lifetimeTotal: number;
+  /** Unused milk-bottle return credit, in dollars. */
+  bottleCredit?: number;
   blocked?: boolean;
   subscribed?: boolean;
   customerTag?: "VIP" | "Special" | "Regular" | "";
   deliveryDay?: string;
+  deliveryDayOverride?: string;
+  secondStreet?: string;
+  secondApt?: string;
+  secondCity?: string;
+  secondState?: string;
+  secondZip?: string;
+  secondDeliveryDay?: string;
+  secondDeliveryDayOverride?: string;
   flagged?: boolean;
   zip?: string;
   orders: AdminCustomerOrder[];

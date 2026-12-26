@@ -5,7 +5,6 @@ import {
   ChevronDown,
   ChevronRight,
   Minus,
-  Pencil,
   Plus,
   X,
 } from "lucide-react";
@@ -26,8 +25,8 @@ import { useAppCatalog, useCatalogSlice } from "@/context/AppCatalogContext";
 import { useRolesUsers } from "@/context/RolesUsersContext";
 import { useApiFeedback } from "@/hooks/useApiFeedback";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
-import { useLazyWindow } from "@/hooks/useLazyWindow";
-import { InfiniteScrollSentinel } from "@/components/ui/InfiniteScrollSentinel";
+import { usePagedList } from "@/hooks/usePagedList";
+import { PaginationBar } from "@/components/ui/PaginationBar";
 import { useFloatingMenu } from "@/hooks/useFloatingMenu";
 import { useScrollLock } from "@/hooks/useScrollLock";
 import {
@@ -189,7 +188,7 @@ function nextUnusedLocation(used: string[]) {
 }
 
 const GRID =
-  "grid grid-cols-[28px_minmax(72px,0.9fr)_minmax(110px,1.15fr)_minmax(100px,1fr)_minmax(128px,1.15fr)_minmax(84px,0.75fr)_minmax(72px,0.6fr)_minmax(52px,0.45fr)_minmax(96px,0.9fr)] items-center gap-x-3 px-4";
+  "grid grid-cols-[28px_minmax(72px,0.9fr)_minmax(110px,1.15fr)_minmax(100px,1fr)_minmax(128px,1.15fr)_minmax(84px,0.75fr)_minmax(72px,0.6fr)_minmax(112px,0.8fr)_minmax(96px,0.9fr)_52px] items-center gap-x-3 px-4";
 
 const STOCK_GRID =
   "grid grid-cols-[minmax(84px,0.7fr)_minmax(110px,1.25fr)_36px_44px_minmax(84px,0.7fr)_minmax(88px,0.75fr)_minmax(112px,1fr)_24px_36px_minmax(104px,0.7fr)] items-center gap-x-3 px-4";
@@ -270,40 +269,16 @@ function LocationSelect({
   );
 }
 
-function InventoryQuantityCell({
-  quantity,
-  canEdit = false,
-  onEdit,
-}: {
-  quantity: number;
-  canEdit?: boolean;
-  onEdit: () => void;
-}) {
+function InventoryQuantityCell({ quantity }: { quantity: number }) {
   return (
-    <div className="relative flex min-w-0 items-center gap-1.5">
-      <span
-        className={cn(
-          "min-w-0 flex-1 text-left font-semibold",
-          quantity <= 0 ? "text-[#E25B5B]" : "text-[#111118]",
-        )}
-      >
-        {quantity}
-      </span>
-      {canEdit ? (
-        <button
-          type="button"
-          aria-label="Edit quantity"
-          title="Edit quantity"
-          onClick={(event) => {
-            event.stopPropagation();
-            onEdit();
-          }}
-          className="relative z-10 inline-flex size-9 shrink-0 items-center justify-center rounded-[8px] bg-[#F5F5F3] opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
-        >
-          <Pencil size={14} className="text-[#6B7180]" strokeWidth={2} />
-        </button>
-      ) : null}
-    </div>
+    <span
+      className={cn(
+        "min-w-0 text-left font-semibold",
+        quantity <= 0 ? "text-[#E25B5B]" : "text-[#111118]",
+      )}
+    >
+      {quantity}
+    </span>
   );
 }
 
@@ -1564,7 +1539,7 @@ export default function InventoryPage() {
       ),
     [filteredGroups],
   );
-  const listWindow = useLazyWindow(
+  const listWindow = usePagedList(
     inventoryProducts,
     `${query}|${itemFilter}|${categoryFilter}|${unitFilter}|${distributorFilter}`,
   );
@@ -1608,10 +1583,16 @@ export default function InventoryPage() {
 
   function openAddLot(sectionId: string, productId: string) {
     if (!canEditQuantity) return;
+    const product = sections
+      .find((section) => section.id === sectionId)
+      ?.products.find((entry) => entry.id === productId);
+    const existingLocation = product?.lots.find(
+      (lot) => lot.location && lot.location !== "—",
+    )?.location;
     setLotEditTarget({ mode: "add", sectionId, productId });
     setLotEditSeedQty(undefined);
     setLotEditQty(1);
-    setLotEditLocation(LOCATION_OPTIONS[0] ?? "");
+    setLotEditLocation(existingLocation || LOCATION_OPTIONS[0] || "");
     setLotEditReason("");
   }
 
@@ -1623,17 +1604,21 @@ export default function InventoryPage() {
   async function confirmLotEdit() {
     if (!lotEditTarget || !lotEditProduct) return;
     const reason = lotEditReason.trim();
-    if (reason.length < 3) return;
-    const location = lotEditLocation.trim();
-    if (!location || location === "—") {
-      showError("Choose a storage location.");
-      return;
-    }
+    if (!reason) return;
+    const location =
+      lotEditLocation.trim() && lotEditLocation !== "—"
+        ? lotEditLocation.trim()
+        : (LOCATION_OPTIONS[0] ?? "");
 
     if (lotEditTarget.mode === "edit") {
       const lot = lotEditLot;
       if (!lot) return;
       if (lotEditQty === lot.qty) return;
+
+      if (lotEditQty <= 0) {
+        await removeLotFromInventory(true);
+        return;
+      }
 
       if (liveInventory) {
         if (!isUuid(lot.recordId)) {
@@ -1686,6 +1671,10 @@ export default function InventoryPage() {
       showError(
         `${lotEditProduct.name} has no catalog item id, so inventory cannot be added.`,
       );
+      return;
+    }
+    if (!location) {
+      showError("Choose a storage location.");
       return;
     }
     const quantity = Math.max(1, Math.round(lotEditQty));
@@ -1741,9 +1730,10 @@ export default function InventoryPage() {
     setLotEditTarget(null);
   }
 
-  async function removeLotFromInventory() {
+  async function removeLotFromInventory(skipConfirm = false) {
     if (!lotEditTarget || lotEditTarget.mode !== "edit" || !lotEditLot) return;
     if (
+      !skipConfirm &&
       !window.confirm(
         `Remove this lot (${lotEditLot.qty} ${lotEditLot.unit}) from inventory?`,
       )
@@ -2195,7 +2185,7 @@ export default function InventoryPage() {
                       {sections.map((section) => (
                         <div key={section.id}>
                           <ScrollTable
-                            minWidth="100%"
+                            minWidth={1180}
                             className="rounded-[12px]"
                           >
                             <div
@@ -2290,6 +2280,7 @@ export default function InventoryPage() {
                                           <div className="whitespace-nowrap">
                                             Location
                                           </div>
+                                          <div aria-hidden />
                                         </div>
 
                                         {canEditQuantity ? (
@@ -2299,7 +2290,7 @@ export default function InventoryPage() {
                                               "border-b border-[#00000014] bg-white py-2",
                                             )}
                                           >
-                                            <div className="col-span-9 flex justify-end">
+                                            <div className="col-span-10 flex justify-end">
                                               <Button
                                                 type="button"
                                                 variant="ghost"
@@ -2356,14 +2347,6 @@ export default function InventoryPage() {
                                               </div>
                                               <InventoryQuantityCell
                                                 quantity={lot.qty}
-                                                canEdit={canEditQuantity}
-                                                onEdit={() =>
-                                                  openEditLotQuantity(
-                                                    section.id,
-                                                    product.id,
-                                                    lotIndex,
-                                                  )
-                                                }
                                               />
                                               <div className="whitespace-nowrap">
                                                 {lot.unit}
@@ -2380,6 +2363,24 @@ export default function InventoryPage() {
                                                   )
                                                 }
                                               />
+                                              {canEditQuantity ? (
+                                                <button
+                                                  type="button"
+                                                  onClick={(event) => {
+                                                    event.stopPropagation();
+                                                    openEditLotQuantity(
+                                                      section.id,
+                                                      product.id,
+                                                      lotIndex,
+                                                    );
+                                                  }}
+                                                  className="justify-self-end text-[13px] font-medium text-[#2165D4] hover:underline"
+                                                >
+                                                  Edit
+                                                </button>
+                                              ) : (
+                                                <span />
+                                              )}
                                             </div>
                                           ))
                                         ) : (
@@ -2399,7 +2400,7 @@ export default function InventoryPage() {
                                               -
                                             </span>
                                             <span aria-hidden />
-                                            <div className="col-span-7">
+                                            <div className="col-span-8">
                                               Inventory Empty
                                             </div>
                                           </div>
@@ -2417,10 +2418,12 @@ export default function InventoryPage() {
                   </section>
                 );
               })}
-              <InfiniteScrollSentinel
-                hasMore={listWindow.hasMore}
-                loadedCount={listWindow.loadedCount}
-                onLoadMore={listWindow.loadMore}
+              <PaginationBar
+                page={listWindow.page}
+                total={listWindow.total}
+                pageSize={listWindow.pageSize}
+                onPageChange={listWindow.setPage}
+                onPageSizeChange={listWindow.setPageSize}
               />
             </div>
 
@@ -2437,22 +2440,18 @@ export default function InventoryPage() {
         open={lotEditTarget != null && lotEditProduct != null}
         mode={lotEditTarget?.mode ?? "edit"}
         productName={lotEditProduct?.name ?? ""}
-        orderLabel={lotEditLot?.orderId}
+        distributor={
+          lotEditLot?.distributor || lotEditProduct?.distributor || "—"
+        }
+        source={lotEditLot?.source || "—"}
         currentQuantity={lotEditSeedQty}
-        location={lotEditLocation}
-        locationOptions={LOCATION_OPTIONS}
         quantity={lotEditQty}
         reason={lotEditReason}
         onQuantityChange={setLotEditQty}
-        onLocationChange={setLotEditLocation}
         onReasonChange={setLotEditReason}
         onClose={closeLotEditModal}
         onConfirm={() => void confirmLotEdit()}
-        onRemove={
-          lotEditTarget?.mode === "edit" ? () => void removeLotFromInventory() : undefined
-        }
-        confirming={savingLotEdit}
-        removing={removingLot}
+        confirming={savingLotEdit || removingLot}
       />
 
       <SplitModal

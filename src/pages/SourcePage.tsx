@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Header } from "@/components/layout/AdminHeader";
 import { DescriptionHover } from "@/components/shared/DescriptionHover";
@@ -8,17 +8,25 @@ import { SourceFilters } from "@/components/sources/SourceFilters";
 import { IdPill } from "@/components/ui/Badge";
 import { AppLoader } from "@/components/ui/AppLoader";
 import { EmptyStateBox } from "@/components/ui/EmptyStateBox";
-import { InfiniteScrollSentinel } from "@/components/ui/InfiniteScrollSentinel";
+import { PaginationBar } from "@/components/ui/PaginationBar";
 import { ScrollTable } from "@/components/ui/ScrollTable";
 import { ThumbImage } from "@/components/ui/ThumbImage";
+import { DEFAULT_PAGE_LIMIT } from "@/constants/pagination";
 import { PINNED_HEADER, TABLE_HEADER } from "@/constants/table";
 import { useAppCatalog, useCatalogSlice } from "@/context/AppCatalogContext";
 import { useRolesUsers } from "@/context/RolesUsersContext";
+import { useAbortableEffect } from "@/hooks/useAbortableEffect";
 import { useApiFeedback } from "@/hooks/useApiFeedback";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
-import { useLazyWindow } from "@/hooks/useLazyWindow";
+import { usePagedList } from "@/hooks/usePagedList";
 import { useIsMdUp } from "@/hooks/useMediaQuery";
-import { isApiConfigured, mapApiSourceToSource, sourcesApi } from "@/lib/api";
+import {
+  isApiConfigured,
+  mapApiSourceToSource,
+  sourcesApi,
+  type ApiSource,
+} from "@/lib/api";
 import { toCreateSourcePayload } from "@/lib/api/payloads";
 import type { ExportRequest } from "@/types/export";
 import type { Source } from "@/types/source";
@@ -111,43 +119,168 @@ export default function SourcePage() {
   const canRemove = sessionPermissions.sourceRemove;
   const isMdUp = useIsMdUp();
 
+  const apiConfigured = isApiConfigured();
   const {
-    sources: rows,
+    sources: catalogRows,
     distributors,
     setSources,
   } = useAppCatalog();
-  const { ready: catalogReady } = useCatalogSlice(["sources", "distributors"]);
+  const { ready: catalogReady } = useCatalogSlice(
+    apiConfigured ? ["distributors"] : ["sources", "distributors"],
+  );
   const { notifyApiError, showSuccess } = useApiFeedback();
   const [query, setQuery] = useState("");
+  const debouncedQuery = useDebouncedValue(query.trim(), 300);
   const [locationFilter, setLocationFilter] = useState("");
   const [distributorFilter, setDistributorFilter] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Source | null>(null);
   const editRequestRef = useRef(0);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_LIMIT);
+  const [total, setTotal] = useState(0);
+  const [remoteRows, setRemoteRows] = useState<Source[]>([]);
+  const [optionRows, setOptionRows] = useState<Source[]>([]);
+  const [loading, setLoading] = useState(apiConfigured);
+  const [reloadKey, setReloadKey] = useState(0);
 
-  const locationOptions = useMemo(() => uniqueSourceLocations(rows), [rows]);
+  const distributorsById = useMemo(
+    () =>
+      new Map(
+        distributors.flatMap((entry) =>
+          entry.recordId ? [[entry.recordId, entry.name] as const] : [],
+        ),
+      ),
+    [distributors],
+  );
+  const selectedDistributorId = distributors.find(
+    (entry) => entry.name === distributorFilter,
+  )?.recordId;
+  const clientFiltersActive = Boolean(
+    locationFilter || (distributorFilter && !selectedDistributorId),
+  );
+  const clientPaged = !apiConfigured || clientFiltersActive;
+  const rows = apiConfigured
+    ? clientFiltersActive
+      ? optionRows
+      : remoteRows
+    : catalogRows;
+
+  const locationOptions = useMemo(
+    () => uniqueSourceLocations(apiConfigured ? optionRows : catalogRows),
+    [apiConfigured, catalogRows, optionRows],
+  );
 
   const distributorOptions = useMemo(() => {
+    const sourceRows = apiConfigured ? optionRows : catalogRows;
     const names = new Set([
-      ...rows.map((row) => getSourceDistributorDisplay(row)),
+      ...sourceRows.map((row) => getSourceDistributorDisplay(row)),
       ...distributors.map((entry) => entry.name),
     ]);
     return Array.from(names).sort();
-  }, [distributors, rows]);
+  }, [apiConfigured, catalogRows, distributors, optionRows]);
 
   const filtered = useMemo(
     () =>
       filterSources(rows, {
-        query,
+        query: clientPaged ? query : "",
         location: locationFilter,
-        distributor: distributorFilter,
+        distributor: clientPaged ? distributorFilter : "",
       }),
-    [distributorFilter, locationFilter, query, rows],
+    [
+      clientPaged,
+      distributorFilter,
+      locationFilter,
+      query,
+      rows,
+    ],
   );
 
-  const listWindow = useLazyWindow(
+  const listWindow = usePagedList(
     filtered,
-    `${query}|${locationFilter}|${distributorFilter}`,
+    `${query}|${locationFilter}|${distributorFilter}|${pageSize}`,
+  );
+  const visibleRows = clientPaged ? listWindow.visible : remoteRows;
+  const paginationPage = clientPaged ? listWindow.page : page;
+  const paginationTotal = clientPaged ? listWindow.total : total;
+  const paginationSize = clientPaged ? listWindow.pageSize : pageSize;
+  const listReady = apiConfigured ? catalogReady && !loading : catalogReady;
+
+  const filterKey = `${debouncedQuery}|${locationFilter}|${distributorFilter}|${pageSize}`;
+  const [activeFilterKey, setActiveFilterKey] = useState(filterKey);
+  if (filterKey !== activeFilterKey) {
+    setActiveFilterKey(filterKey);
+    setPage(1);
+  }
+
+  const mapSources = useCallback(
+    (items: ApiSource[]) =>
+      items.map((item, index) =>
+        mapApiSourceToSource(item, index, distributorsById),
+      ),
+    [distributorsById],
+  );
+
+  const refreshOptions = useCallback(async () => {
+    if (!apiConfigured) return;
+    const listed = await sourcesApi.list({ fresh: true });
+    setOptionRows(mapSources(listed));
+  }, [apiConfigured, mapSources]);
+
+  useEffect(() => {
+    if (!apiConfigured || !catalogReady) return;
+    void refreshOptions().catch((error) => {
+      notifyApiError(error, "Failed to load source filters.");
+    });
+  }, [apiConfigured, catalogReady, notifyApiError, refreshOptions, reloadKey]);
+
+  useAbortableEffect(
+    async (signal) => {
+      if (!apiConfigured) {
+        setLoading(false);
+        return;
+      }
+      if (!catalogReady) return;
+      setLoading(true);
+      try {
+        if (clientFiltersActive) {
+          const listed = await sourcesApi.list({ fresh: true });
+          if (signal.aborted) return;
+          const mapped = mapSources(listed);
+          setOptionRows(mapped);
+          setRemoteRows(mapped);
+          setTotal(mapped.length);
+        } else {
+          const result = await sourcesApi.listPage({
+            page,
+            limit: pageSize,
+            search: debouncedQuery || undefined,
+            distributorId: selectedDistributorId,
+            signal,
+          });
+          if (signal.aborted) return;
+          setRemoteRows(mapSources(result.items));
+          setTotal(result.total);
+        }
+      } catch (error) {
+        if (signal.aborted) return;
+        notifyApiError(error, "Failed to load sources.");
+      } finally {
+        if (!signal.aborted) setLoading(false);
+      }
+    },
+    [
+      apiConfigured,
+      catalogReady,
+      clientFiltersActive,
+      debouncedQuery,
+      mapSources,
+      notifyApiError,
+      page,
+      pageSize,
+      reloadKey,
+      selectedDistributorId,
+    ],
   );
 
   function openCreate() {
@@ -202,10 +335,15 @@ export default function SourcePage() {
         );
         return;
       }
-      void sourcesApi.remove(pathId).catch((error) => {
-        setSources((current) => [snapshot, ...current]);
-        notifyApiError(error, "Failed to delete source.");
-      });
+      void sourcesApi
+        .remove(pathId)
+        .then(() => {
+          setReloadKey((current) => current + 1);
+        })
+        .catch((error) => {
+          setSources((current) => [snapshot, ...current]);
+          notifyApiError(error, "Failed to delete source.");
+        });
     }
   }
 
@@ -220,14 +358,24 @@ export default function SourcePage() {
             distributor={distributorFilter}
             locationOptions={locationOptions}
             distributorOptions={distributorOptions}
-            recordCount={filtered.length}
+            recordCount={paginationTotal}
             onQueryChange={setQuery}
             onLocationChange={setLocationFilter}
             onDistributorChange={setDistributorFilter}
             onAdd={openCreate}
             canCreate={canCreate}
             onExport={async (request: ExportRequest) => {
-              const source = request.scope === "all" ? rows : filtered;
+              const sourceRows = apiConfigured
+                ? mapSources(await sourcesApi.list({ fresh: true }))
+                : catalogRows;
+              const source =
+                request.scope === "all"
+                  ? sourceRows
+                  : filterSources(sourceRows, {
+                      query,
+                      location: locationFilter,
+                      distributor: distributorFilter,
+                    });
               downloadSourcesCsv(
                 source,
                 exportFilename(
@@ -240,7 +388,7 @@ export default function SourcePage() {
       />
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#FAFAFA] px-4 py-5 md:px-7 md:py-5">
-        {!catalogReady ? (
+        {!listReady ? (
           <AppLoader variant="table" label="Loading sources" />
         ) : isMdUp ? (
           <ScrollTable fill minWidth={910}>
@@ -272,8 +420,8 @@ export default function SourcePage() {
               </div>
             ) : null}
 
-            {listWindow.visible.map((row, index) => {
-              const isLast = index === listWindow.visible.length - 1;
+            {visibleRows.map((row, index) => {
+              const isLast = index === visibleRows.length - 1;
 
               return (
                 <div
@@ -317,13 +465,6 @@ export default function SourcePage() {
                 </div>
               );
             })}
-            <div className="col-span-full">
-              <InfiniteScrollSentinel
-                hasMore={listWindow.hasMore}
-                loadedCount={listWindow.loadedCount}
-                onLoadMore={listWindow.loadMore}
-              />
-            </div>
           </ScrollTable>
         ) : (
           <div className="min-h-0 flex-1 space-y-2 overflow-auto">
@@ -335,7 +476,7 @@ export default function SourcePage() {
                 No sources found
               </EmptyStateBox>
             ) : null}
-            {listWindow.visible.map((row) => (
+            {visibleRows.map((row) => (
               <div
                 key={row.id}
                 className={cn(
@@ -378,12 +519,23 @@ export default function SourcePage() {
                 </div>
               </div>
             ))}
-            <InfiniteScrollSentinel
-              hasMore={listWindow.hasMore}
-              loadedCount={listWindow.loadedCount}
-              onLoadMore={listWindow.loadMore}
-            />
           </div>
+        )}
+        {!listReady ? null : (
+          <PaginationBar
+            page={paginationPage}
+            total={paginationTotal}
+            pageSize={paginationSize}
+            onPageChange={(nextPage) => {
+              if (clientPaged) listWindow.setPage(nextPage);
+              else setPage(nextPage);
+            }}
+            onPageSizeChange={(nextSize) => {
+              setPageSize(nextSize);
+              setPage(1);
+              listWindow.setPageSize(nextSize);
+            }}
+          />
         )}
       </div>
 
@@ -449,6 +601,7 @@ export default function SourcePage() {
                 }
                 showSuccess(editing ? "Source updated." : "Source created.");
                 closeModal();
+                setReloadKey((current) => current + 1);
                 return;
               } catch (error) {
                 notifyApiError(error, "Failed to save source.");

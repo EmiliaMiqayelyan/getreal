@@ -48,7 +48,7 @@ function storageKeys(...ids: Array<string | null | undefined>): string[] {
   ] as string[];
 }
 
-/** Persist the admin setting until the products API returns the field. */
+/** Persist the admin setting locally as a fallback if the products API omits the field. */
 export function persistLimitOrderQuantityToInventory(
   enabled: boolean,
   ...ids: Array<string | null | undefined>
@@ -76,6 +76,8 @@ export function readApiLimitOrderQuantityToInventory(
   if (!product || typeof product !== "object") return undefined;
   const record = product as Record<string, unknown>;
   const value =
+    record.limitOrderQuantityToAvailableInventory ??
+    record.limit_order_quantity_to_available_inventory ??
     record.limitOrderQuantityToInventory ??
     record.limit_order_quantity_to_inventory ??
     record.limitToAvailableInventory ??
@@ -85,8 +87,18 @@ export function readApiLimitOrderQuantityToInventory(
 
 /**
  * Prefer the API value when present. Fall back to the last admin choice stored
- * locally so the checkbox still works before the backend field exists.
+ * locally so the checkbox still works if an older API omits the field.
  */
+export async function confirmLimitOrderQuantitySaved(
+  productId: string,
+  expected: boolean,
+  fetchProduct: (id: string) => Promise<ApiProduct | Record<string, unknown>>,
+): Promise<boolean> {
+  const product = await fetchProduct(productId);
+  const saved = readApiLimitOrderQuantityToInventory(product);
+  return typeof saved === "boolean" ? saved === expected : true;
+}
+
 export function resolveLimitOrderQuantityToInventory(
   product: ApiProduct | Record<string, unknown> | null | undefined,
   ...ids: Array<string | null | undefined>

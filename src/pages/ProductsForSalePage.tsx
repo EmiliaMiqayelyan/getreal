@@ -19,7 +19,7 @@ import { AppLoader } from "@/components/ui/AppLoader";
 import { Button } from "@/components/ui/Button";
 import { EmptyStateBox } from "@/components/ui/EmptyStateBox";
 import { IconButton } from "@/components/ui/IconButton";
-import { InfiniteScrollSentinel } from "@/components/ui/InfiniteScrollSentinel";
+import { PaginationBar } from "@/components/ui/PaginationBar";
 import { ScrollTable } from "@/components/ui/ScrollTable";
 import { SearchField } from "@/components/ui/SearchField";
 import { Select } from "@/components/ui/Select";
@@ -36,7 +36,7 @@ import { useAppCatalog, useCatalogSlice } from "@/context/AppCatalogContext";
 import { useRolesUsers } from "@/context/RolesUsersContext";
 import { useApiFeedback } from "@/hooks/useApiFeedback";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
-import { useLazyWindow } from "@/hooks/useLazyWindow";
+import { usePagedList } from "@/hooks/usePagedList";
 import { useIsMdUp } from "@/hooks/useMediaQuery";
 import {
   categoriesApi,
@@ -57,7 +57,10 @@ import {
 } from "@/utils/categories";
 import { cn } from "@/utils/cn";
 import { findByEntityRef, recordRef } from "@/utils/entityIds";
-import { persistLimitOrderQuantityToInventory } from "@/utils/inventoryOrderLimit";
+import {
+  confirmLimitOrderQuantitySaved,
+  persistLimitOrderQuantityToInventory,
+} from "@/utils/inventoryOrderLimit";
 import { getItemPrimaryPhoto } from "@/utils/items";
 import { validateAddProductForSale } from "@/utils/productForSaleForm";
 import {
@@ -869,7 +872,7 @@ function SubcategoryTable({
               className="text-center whitespace-nowrap"
               title="Limit order quantity to available inventory"
             >
-              Limit
+              Limitation
             </span>
             <span className="whitespace-nowrap">Photo</span>
           </div>
@@ -895,7 +898,7 @@ function SubcategoryTable({
                 className="text-center"
                 title="Limit order quantity to available inventory"
               >
-                Limit Qty
+                Limitation
               </span>
               <span>Photo</span>
               <span>Merchandising Name</span>
@@ -1347,7 +1350,7 @@ export default function ProductsForSalePage() {
     [catalog, filterCriteria, products],
   );
 
-  const listWindow = useLazyWindow(
+  const listWindow = usePagedList(
     filtered,
     `${search}|${tab}|${subcategoryFilter}|${distributorFilter}|${sourceFilter}`,
   );
@@ -1466,7 +1469,20 @@ export default function ProductsForSalePage() {
       );
     } else if (isApiConfigured() && target && pathId) {
       void productsApi
-        .update(pathId, { limitOrderQuantityToInventory: enabled })
+        .update(pathId, {
+          limitOrderQuantityToAvailableInventory: enabled,
+          limitOrderQuantityToInventory: enabled,
+        })
+        .then(async () => {
+          const saved = await confirmLimitOrderQuantitySaved(
+            pathId,
+            enabled,
+            productsApi.get,
+          );
+          if (!saved) {
+            throw new Error("The server did not save the inventory limit.");
+          }
+        })
         .catch((error) => {
           apply(!enabled);
           persistLimitOrderQuantityToInventory(
@@ -1763,10 +1779,12 @@ export default function ProductsForSalePage() {
                   </section>
                 );
               })}
-              <InfiniteScrollSentinel
-                hasMore={listWindow.hasMore}
-                loadedCount={listWindow.loadedCount}
-                onLoadMore={listWindow.loadMore}
+              <PaginationBar
+                page={listWindow.page}
+                total={listWindow.total}
+                pageSize={listWindow.pageSize}
+                onPageChange={listWindow.setPage}
+                onPageSizeChange={listWindow.setPageSize}
               />
             </div>
           )}

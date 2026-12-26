@@ -1,4 +1,4 @@
-import { parseAddressParts } from "@/utils/format";
+import { formatPhoneValue, parseAddressParts } from "@/utils/format";
 import type { AdminCustomer } from "@/types/admin";
 
 const ZIP_CODE = /^\d{5}(?:-\d{4})?$/;
@@ -14,6 +14,13 @@ export type CustomerFormValues = {
   city: string;
   state: string;
   zip: string;
+  secondStreet: string;
+  secondApt: string;
+  secondCity: string;
+  secondState: string;
+  secondZip: string;
+  deliveryDayOverride: string;
+  secondDeliveryDayOverride: string;
   blocked: boolean;
   subscribed: boolean;
 };
@@ -25,6 +32,8 @@ export type CustomerFormErrors = {
   phone?: string;
   state?: string;
   zip?: string;
+  secondState?: string;
+  secondZip?: string;
 };
 
 export function customerFormFromRecord(
@@ -38,12 +47,19 @@ export function customerFormFromRecord(
     firstName: customer.firstName === "N/A" ? "" : customer.firstName,
     lastName: customer.lastName,
     email: customer.email,
-    phone: customer.phone,
+    phone: formatPhoneValue(customer.phone) || customer.phone,
     street: customer.street?.trim() || parsed.street,
     apt: customer.apt?.trim() || parsed.apt,
     city: customer.city?.trim() || parsed.city,
     state: customer.state?.trim() || parsed.state,
     zip: customer.zip?.trim() || parsed.zip,
+    secondStreet: customer.secondStreet?.trim() ?? "",
+    secondApt: customer.secondApt?.trim() ?? "",
+    secondCity: customer.secondCity?.trim() ?? "",
+    secondState: customer.secondState?.trim() ?? "",
+    secondZip: customer.secondZip?.trim() ?? "",
+    deliveryDayOverride: customer.deliveryDayOverride?.trim() ?? "",
+    secondDeliveryDayOverride: customer.secondDeliveryDayOverride?.trim() ?? "",
     blocked: Boolean(customer.blocked),
     subscribed: Boolean(customer.subscribed),
   };
@@ -74,6 +90,17 @@ export function validateCustomerForm(
 
   if (input.zip.trim() && !ZIP_CODE.test(input.zip.trim())) {
     errors.zip = "Enter a valid ZIP code.";
+  }
+
+  if (
+    input.secondState.trim() &&
+    !/^[A-Za-z]{2}$/.test(input.secondState.trim())
+  ) {
+    errors.secondState = "Enter a 2-letter state.";
+  }
+
+  if (input.secondZip.trim() && !ZIP_CODE.test(input.secondZip.trim())) {
+    errors.secondZip = "Enter a valid ZIP code.";
   }
 
   return errors;

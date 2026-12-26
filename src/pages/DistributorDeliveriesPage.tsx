@@ -38,9 +38,9 @@ import { useRolesUsers } from "@/context/RolesUsersContext";
 import { useApiFeedback } from "@/hooks/useApiFeedback";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useFloatingMenu } from "@/hooks/useFloatingMenu";
-import { useLazyWindow } from "@/hooks/useLazyWindow";
+import { usePagedList } from "@/hooks/usePagedList";
 import { useWeekChipWindow } from "@/hooks/useWeekChipWindow";
-import { InfiniteScrollSentinel } from "@/components/ui/InfiniteScrollSentinel";
+import { PaginationBar } from "@/components/ui/PaginationBar";
 import {
   collectPaginated,
   inventoryApi,
@@ -1637,7 +1637,7 @@ export default function DistributorDeliveriesPage() {
     search,
   ]);
 
-  const listWindow = useLazyWindow(
+  const listWindow = usePagedList(
     filtered,
     `${search}|${activeTab}|${activeDateId}|${productFilter}|${distributorFilter}`,
   );
@@ -2157,10 +2157,12 @@ export default function DistributorDeliveriesPage() {
             ) : null}
           </div>
         </ScrollTable>
-        <InfiniteScrollSentinel
-          hasMore={listWindow.hasMore}
-          loadedCount={listWindow.loadedCount}
-          onLoadMore={listWindow.loadMore}
+        <PaginationBar
+          page={listWindow.page}
+          total={listWindow.total}
+          pageSize={listWindow.pageSize}
+          onPageChange={listWindow.setPage}
+          onPageSizeChange={listWindow.setPageSize}
         />
         </>
         )}

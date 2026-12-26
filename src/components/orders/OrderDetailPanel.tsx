@@ -17,7 +17,7 @@ const DETAIL_LABEL =
   "text-[11px] font-medium tracking-[0.04em] text-[#9AA0A6] uppercase";
 const DETAIL_VALUE = "mt-1 text-[13px] text-[#111118]";
 const DETAIL_COLUMNS =
-  "grid grid-cols-[minmax(0,1.25fr)_minmax(0,0.95fr)_40px_minmax(96px,1fr)_68px] items-center gap-2 px-4";
+  "grid grid-cols-[minmax(0,1.7fr)_44px_minmax(108px,1fr)_72px] items-center gap-3 px-4";
 
 /** Slide-over order details. The parent must be `relative`. */
 export function OrderDetailPanel({
@@ -92,7 +92,6 @@ export function OrderDetailPanel({
             )}
           >
             <div>Item</div>
-            <div>Source</div>
             <div>Qty</div>
             <div>Unit Price</div>
             <div className="text-right">Total</div>
@@ -106,13 +105,15 @@ export function OrderDetailPanel({
           ) : (
           order.items.map((item, itemIndex) => {
             const label = item.name;
-            const sourceLabel = display(item.sourceName);
+            const sourceLabel = item.sourceName.trim();
             const lineTotal = currency(item.qty * item.unitPrice);
             return (
               <div key={`${order.id}-${itemIndex}`}>
                 <div className="space-y-1 border-b border-[#E6E6E8] bg-white px-4 py-3 text-[13px] text-[#111118] sm:hidden">
                   <div className="font-medium break-words">{label}</div>
-                  <div className="text-[12px] text-[#6D6F7B]">{sourceLabel}</div>
+                  {sourceLabel ? (
+                    <div className="text-[12px] text-[#8A8A8A]">{sourceLabel}</div>
+                  ) : null}
                   <div className="flex flex-wrap gap-x-3 text-[12px] text-[#6D6F7B]">
                     <span>Qty {item.qty}</span>
                     <span>
@@ -130,9 +131,13 @@ export function OrderDetailPanel({
                     "hidden border-b border-[#E6E6E8] bg-white py-3 text-[13px] text-[#111118] sm:grid",
                   )}
                 >
-                  <div className="min-w-0 break-words">{label}</div>
-                  <div className="min-w-0 break-words text-[#6D6F7B]">
-                    {sourceLabel}
+                  <div className="min-w-0">
+                    <div className="break-words">{label}</div>
+                    {sourceLabel ? (
+                      <div className="mt-0.5 break-words text-[12px] text-[#8A8A8A]">
+                        {sourceLabel}
+                      </div>
+                    ) : null}
                   </div>
                   <div>{item.qty}</div>
                   <div className="whitespace-nowrap">
@@ -147,6 +152,12 @@ export function OrderDetailPanel({
             );
           })
           )}
+          {order.bottleCreditApplied ? (
+            <div className="flex items-center justify-between border-b border-[#E6E6E8] bg-white px-4 py-3 text-[13px] text-[#111118]">
+              <span>Bottle credit</span>
+              <span>-{currency(order.bottleCreditApplied)}</span>
+            </div>
+          ) : null}
           <div className="flex items-center justify-between bg-white px-4 py-3 text-[#111118]">
             <span className="text-[13px] font-medium">Order Total</span>
             <span className="text-[15px] font-bold tracking-tight">
@@ -182,7 +193,7 @@ export function OrderDetailPanel({
         </div>
         {order.packingNotes?.trim() ? (
           <div className="mt-4">
-            <div className={DETAIL_LABEL}>Packing Notes</div>
+            <div className={DETAIL_LABEL}>Notes</div>
             <p className="mt-1.5 text-[14px] leading-snug whitespace-pre-wrap text-[#111118]">
               {order.packingNotes.trim()}
             </p>
@@ -201,6 +212,12 @@ export function OrderDetailPanel({
             <div className={DETAIL_VALUE}>
               {formatTemperature(order.temperature)}
             </div>
+          </div>
+        ) : null}
+        {order.returnedBottles !== undefined ? (
+          <div className="mb-4">
+            <div className={DETAIL_LABEL}>Return Bottles</div>
+            <div className={DETAIL_VALUE}>{order.returnedBottles}</div>
           </div>
         ) : null}
         <div className="flex flex-col gap-4">

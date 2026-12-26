@@ -32,6 +32,12 @@ export type OrderDetail = {
   packingNotes?: string;
   /** Cooler temperature recorded at delivery, in °F. */
   temperature?: number;
+  /** Milk bottles recorded at cooler pickup. */
+  returnedBottles?: number;
+  /** Bottle credit applied as a discount, in dollars. */
+  bottleCreditApplied?: number;
+  /** Merchandise subtotal before bottle credit, in dollars. */
+  subtotal?: number;
   address: string;
   apt: string;
   city: string;
@@ -195,6 +201,33 @@ export function orderTotalDollars(order: ApiOrder, lines: OrderDetailItem[]) {
   return lines.reduce((sum, line) => sum + line.qty * line.unitPrice, 0);
 }
 
+export function readBottleCreditAppliedCents(order: ApiOrder) {
+  const raw = order as ApiOrder & Record<string, unknown>;
+  return (
+    readNumber(order.bottleCreditAppliedCents) ??
+    readNumber(order.bottle_credit_applied_cents) ??
+    readNumber(raw.bottleCreditAppliedCents) ??
+    readNumber(raw.bottle_credit_applied_cents) ??
+    0
+  );
+}
+
+export function readReturnedBottles(order: ApiOrder) {
+  const raw = order as ApiOrder & Record<string, unknown>;
+  return (
+    readNumber(order.returnedBottles) ??
+    readNumber(order.returned_bottles) ??
+    readNumber(raw.returnedBottles) ??
+    readNumber(raw.returned_bottles)
+  );
+}
+
+export function orderAmountDueDollars(order: ApiOrder, lines: OrderDetailItem[]) {
+  const subtotal = orderTotalDollars(order, lines);
+  const credit = centsToDollars(readBottleCreditAppliedCents(order));
+  return Math.max(0, subtotal - credit);
+}
+
 function orderCustomerRecord(order: ApiOrder) {
   const raw = order as ApiOrder & { customer?: unknown; user?: unknown };
   const users = order.users;
@@ -230,6 +263,33 @@ export function readOrderCustomer(order: ApiOrder) {
       readString(customer?.zip) ||
       readString(raw.zipCode) ||
       readString(raw.zip),
+  };
+}
+
+export function readPackingDraft(order: ApiOrder) {
+  const raw = order as ApiOrder & Record<string, unknown>;
+  const draft = order.packingDraft ?? order.packing_draft ?? raw.packingDraft ?? raw.packing_draft;
+  const record = asRecord(draft);
+  const items = Array.isArray(record?.items) ? record.items : [];
+  return {
+    items: items.flatMap((entry) => {
+      const row = asRecord(entry);
+      const productId = readString(row?.productId);
+      const picks = Array.isArray(row?.picks) ? row.picks : [];
+      if (!productId) return [];
+      return [
+        {
+          productId,
+          picks: picks.flatMap((pick) => {
+            const pickRow = asRecord(pick);
+            const inventoryRecordId = readString(pickRow?.inventoryRecordId);
+            const quantity = readNumber(pickRow?.quantity) ?? 0;
+            if (!inventoryRecordId || quantity <= 0) return [];
+            return [{ inventoryRecordId, quantity }];
+          }),
+        },
+      ];
+    }),
   };
 }
 
@@ -289,7 +349,10 @@ export function orderDetailFromApi(
       : "",
     items: lines,
     unavailableItems,
-    total: orderTotalDollars(order, lines),
+    total: orderAmountDueDollars(order, lines),
+    subtotal: orderTotalDollars(order, lines),
+    bottleCreditApplied: centsToDollars(readBottleCreditAppliedCents(order)),
+    returnedBottles: readReturnedBottles(order),
     coolerIds: coolerIds.length ? coolerIds : undefined,
     packingNotes: packingNotes || undefined,
     temperature: readOrderTemperature(order),

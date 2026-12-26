@@ -1,9 +1,18 @@
 import type { Distributor } from "@/types/distributor";
-import type { ManualCatalogItem, ManualLine } from "@/types/distributorOrder";
+import type {
+  ManualCatalogItem,
+  ManualLine,
+  PlacedOrderItem,
+} from "@/types/distributorOrder";
 import type { Item } from "@/types/item";
+import type { ProductForSale } from "@/types/productForSale";
 import type { Source } from "@/types/source";
 import { findByEntityRef, matchesEntityRef } from "@/utils/entityIds";
-import { parseDeliveryDateId } from "@/utils/deliveryCalendar";
+import {
+  deliveryDateIdFromValue,
+  parseDeliveryDateId,
+} from "@/utils/deliveryCalendar";
+import { formatClock } from "@/utils/format";
 import { getItemDisplayName, getItemUnitLabel } from "@/utils/items";
 
 function resolveItemSourceName(item: Item, sources: Source[]) {
@@ -79,6 +88,152 @@ export function createManualLines(items: ManualCatalogItem[]): ManualLine[] {
   return items.map((item) => ({ ...item, quantity: 0 }));
 }
 
+function productForCatalogLine(
+  line: ManualCatalogItem,
+  products: ProductForSale[],
+  catalogItems: Item[],
+) {
+  const catalogItem =
+    catalogItems.find(
+      (item) => item.id === line.id || item.recordId === line.id,
+    ) ?? null;
+  return products.find((entry) => {
+    if (
+      entry.itemId === line.id ||
+      entry.itemId === line.sku ||
+      entry.id === line.sku ||
+      entry.recordId === line.sku
+    ) {
+      return true;
+    }
+    if (
+      catalogItem &&
+      (entry.itemId === catalogItem.id || entry.itemId === catalogItem.recordId)
+    ) {
+      return true;
+    }
+    return (
+      entry.merchandisingName === line.name ||
+      entry.id === line.name ||
+      entry.recordId === line.name
+    );
+  });
+}
+
+function orderItemMatchesLine(
+  item: PlacedOrderItem,
+  line: ManualLine,
+  products: ProductForSale[],
+  catalogItems: Item[],
+) {
+  if (item.productId) {
+    const product = productForCatalogLine(line, products, catalogItems);
+    if (
+      product &&
+      (product.recordId === item.productId || product.id === item.productId)
+    ) {
+      return true;
+    }
+  }
+  if (
+    item.sku &&
+    item.sku !== "—" &&
+    (item.sku === line.sku || item.sku === line.id)
+  ) {
+    return true;
+  }
+  return item.itemName.trim().toLowerCase() === line.name.trim().toLowerCase();
+}
+
+/** Copy quantities from a placed order onto the distributor catalog lines. */
+export function applyOrderItemsToManualLines(
+  lines: ManualLine[],
+  orderItems: PlacedOrderItem[],
+  products: ProductForSale[] = [],
+  catalogItems: Item[] = [],
+): ManualLine[] {
+  const used = new Set<number>();
+  const next = lines.map((line) => {
+    const index = orderItems.findIndex(
+      (item, itemIndex) =>
+        !used.has(itemIndex) &&
+        orderItemMatchesLine(item, line, products, catalogItems),
+    );
+    if (index < 0) return { ...line, quantity: 0 };
+    used.add(index);
+    return {
+      ...line,
+      quantity: Math.max(0, Number(orderItems[index].quantity) || 0),
+    };
+  });
+
+  for (const [index, item] of orderItems.entries()) {
+    if (used.has(index) || item.quantity <= 0) continue;
+    next.push({
+      id: item.productId || item.sku || `edit-${index}`,
+      sku: item.sku,
+      name: item.itemName,
+      distributor: "",
+      source: item.source || "Unassigned source",
+      inStock: 0,
+      price: item.price,
+      unit: item.unit || "Each",
+      sourcePer: "Unit",
+      piecesPerCase: 0,
+      quantity: item.quantity,
+    });
+  }
+  return next;
+}
+
+export function productIdForManualLine(
+  line: ManualLine,
+  products: ProductForSale[],
+  catalogItems: Item[] = [],
+  orderItems: PlacedOrderItem[] = [],
+) {
+  const matched = orderItems.find((item) =>
+    orderItemMatchesLine(item, line, products, catalogItems),
+  );
+  if (matched?.productId) return matched.productId;
+  const product = productForCatalogLine(line, products, catalogItems);
+  return product?.recordId || product?.id;
+}
+
+export function deliveryDateIdFromOrder(input: {
+  deliveryDateId?: string;
+  deliveryDateIso?: string;
+}) {
+  return (
+    input.deliveryDateId?.trim() ||
+    deliveryDateIdFromValue(input.deliveryDateIso) ||
+    ""
+  );
+}
+
+/** Match a stored delivery instant to a distributor time slot. */
+export function timeSlotFromDeliveryIso(
+  iso: string | undefined,
+  options: string[],
+) {
+  if (!iso?.trim()) return options[0] ?? "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return options[0] ?? "";
+  const hhmm = `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+  const clock = formatClock(hhmm);
+  return (
+    options.find(
+      (slot) =>
+        slot === hhmm ||
+        slot === clock ||
+        formatClock(slot) === clock ||
+        slot.replace(/^0/, "") === hhmm.replace(/^0/, ""),
+    ) ||
+    options[0] ||
+    hhmm
+  );
+}
+
 export function formatManualDeliveryLabel(
   deliveryDate: string,
   timeSlot: string,
@@ -96,7 +251,15 @@ export function formatManualDeliveryLabel(
   return `${day}, ${timeSlot}`;
 }
 
-const WEEKDAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+const WEEKDAY_SHORT = [
+  "Sun",
+  "Mon",
+  "Tue",
+  "Wed",
+  "Thu",
+  "Fri",
+  "Sat",
+] as const;
 
 function parseSlotStart(timeSlot: string) {
   const match = timeSlot
@@ -169,21 +332,33 @@ export function manualDeliveryError(input: {
   dateYmd: string;
   timeSlot: string;
   now?: Date;
+  /** Keep the original slot when editing an order whose delivery is no longer in the future. */
+  allowExisting?: boolean;
+  existingDateYmd?: string;
+  existingTimeSlot?: string;
 }) {
   const slots = input.distributor?.deliveryDays ?? [];
+  const keepingExisting =
+    Boolean(input.allowExisting) &&
+    input.dateYmd === (input.existingDateYmd ?? "") &&
+    input.timeSlot === (input.existingTimeSlot ?? "");
   if (!input.distributor) return "Select a distributor.";
-  if (slots.length === 0 || slots.every((slot) => !slot.time.trim())) {
+  if (
+    !keepingExisting &&
+    (slots.length === 0 || slots.every((slot) => !slot.time.trim()))
+  ) {
     return "This distributor has no delivery days and times. Add them before creating an order.";
   }
   if (!input.dateYmd) return "Select a delivery date.";
   const times = deliveryTimesForDate(input.distributor, input.dateYmd);
-  if (times.length === 0) {
+  if (!keepingExisting && times.length === 0) {
     return "This distributor has no delivery times.";
   }
   if (!input.timeSlot) return "Select a delivery time.";
-  if (!times.includes(input.timeSlot)) {
+  if (!keepingExisting && !times.includes(input.timeSlot)) {
     return "That time is not on this distributor's delivery schedule.";
   }
+  if (keepingExisting) return "";
   const iso = toOrderDeliveryDateIso(input.dateYmd, input.timeSlot);
   const when = iso ? new Date(iso) : null;
   const now = input.now ?? new Date();

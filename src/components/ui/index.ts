@@ -11,6 +11,7 @@ export { Label, SectionTitle } from "./Label";
 export { Modal } from "./Modal";
 export type { ModalSize } from "./Modal";
 export { InfiniteScrollSentinel } from "./InfiniteScrollSentinel";
+export { PaginationBar } from "./PaginationBar";
 export { ScrollTable } from "./ScrollTable";
 export { SearchField, INPUT_LEADING_ICON_SIZE } from "./SearchField";
 export { Select } from "./Select";

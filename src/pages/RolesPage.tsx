@@ -14,8 +14,8 @@ import { PINNED_HEADER, SUB_ROW_PAD, TABLE_HEADER } from "@/constants/table";
 import { useRolesUsers } from "@/context/RolesUsersContext";
 import { useApiFeedback } from "@/hooks/useApiFeedback";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
-import { useLazyWindow } from "@/hooks/useLazyWindow";
-import { InfiniteScrollSentinel } from "@/components/ui/InfiniteScrollSentinel";
+import { usePagedList } from "@/hooks/usePagedList";
+import { PaginationBar } from "@/components/ui/PaginationBar";
 import { useScrollLock } from "@/hooks/useScrollLock";
 import {
   isApiConfigured,
@@ -233,7 +233,7 @@ export default function RolesPage() {
     });
   }, [query, roleFilter, users]);
 
-  const userWindow = useLazyWindow(filteredUsers, `${query}|${roleFilter}`);
+  const userWindow = usePagedList(filteredUsers, `${query}|${roleFilter}`);
 
   function permissionsFor(user: RoleUser) {
     return draftPermissions[user.id] ?? user.permissions;
@@ -1044,12 +1044,14 @@ export default function RolesPage() {
                   );
                 })}
               </div>
-              <InfiniteScrollSentinel
-                hasMore={userWindow.hasMore}
-                loadedCount={userWindow.loadedCount}
-                onLoadMore={userWindow.loadMore}
-              />
             </ScrollTable>
+            <PaginationBar
+              page={userWindow.page}
+              total={userWindow.total}
+              pageSize={userWindow.pageSize}
+              onPageChange={userWindow.setPage}
+              onPageSizeChange={userWindow.setPageSize}
+            />
           </>
         )}
       </div>

@@ -47,6 +47,7 @@ export type UpdateOrderPayload = {
   distributorId?: string;
   communicationChannel?: "quickbooks";
   status?: OrderStatus;
+  deliveryDate?: string;
   deliveryCode?: string;
   items?: CreateOrderItemPayload[];
 };
@@ -233,11 +234,18 @@ export const ordersApi = {
   updateStatus(
     id: string,
     status: OrderStatus,
-    extras?: { temperature?: number },
+    extras?: { temperature?: number; returnedBottles?: number },
   ) {
-    const body: { status: OrderStatus; temperature?: number } = { status };
+    const body: {
+      status: OrderStatus;
+      temperature?: number;
+      returnedBottles?: number;
+    } = { status };
     if (typeof extras?.temperature === "number") {
       body.temperature = extras.temperature;
+    }
+    if (typeof extras?.returnedBottles === "number") {
+      body.returnedBottles = extras.returnedBottles;
     }
     return apiRequest<unknown>(`/orders/${id}/status`, {
       method: "PATCH",
@@ -303,6 +311,26 @@ export const ordersApi = {
   unpackItem(id: string, productId: string) {
     return apiRequest<unknown>(`/orders/${id}/items/${productId}/unpack`, {
       method: "PATCH",
+    }).then(
+      (payload) =>
+        pickNamedEntity<ApiOrder>(payload, "order") ?? (payload as ApiOrder),
+    );
+  },
+
+  savePackingProgress(
+    id: string,
+    body: {
+      packingNotes?: string | null;
+      coolerId?: string;
+      items?: {
+        productId: string;
+        picks: { inventoryRecordId: string; quantity: number }[];
+      }[];
+    },
+  ) {
+    return apiRequest<unknown>(`/orders/${id}/packing-progress`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
     }).then(
       (payload) =>
         pickNamedEntity<ApiOrder>(payload, "order") ?? (payload as ApiOrder),

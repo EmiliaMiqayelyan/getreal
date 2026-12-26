@@ -10,7 +10,6 @@ import {
 
 import { DeliveryDateCalendar } from "@/components/orders/DeliveryDateCalendar";
 import { Header } from "@/components/layout/AdminHeader";
-import { UserMenu } from "@/components/layout/UserMenu";
 import {
   DateNavButton,
   CalendarIcon,
@@ -38,9 +37,9 @@ import { useApiFeedback } from "@/hooks/useApiFeedback";
 import { useIsMdUp } from "@/hooks/useMediaQuery";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useFloatingMenu } from "@/hooks/useFloatingMenu";
-import { useLazyWindow } from "@/hooks/useLazyWindow";
+import { usePagedList } from "@/hooks/usePagedList";
 import { useWeekChipWindow } from "@/hooks/useWeekChipWindow";
-import { InfiniteScrollSentinel } from "@/components/ui/InfiniteScrollSentinel";
+import { PaginationBar } from "@/components/ui/PaginationBar";
 import {
   categoryForItem,
   createPackingOrders,
@@ -48,6 +47,7 @@ import {
   sourcesForItem,
 } from "@/data/packingInventory";
 import {
+  ApiError,
   coolersApi,
   distributorsApi,
   inventoryApi,
@@ -74,16 +74,17 @@ import {
 } from "@/lib/api/mappers";
 import { isUuid } from "@/utils/entityIds";
 import { floatingMenuStyle } from "@/utils/floatingMenu";
-import { readPackingNotes } from "@/utils/orderDetail";
+import { readPackingDraft, readPackingNotes } from "@/utils/orderDetail";
 import {
   deliveryDateIdFromValue,
   formatExpectedDelivery,
   formatTodayLabel,
   earliestCarouselChipId,
   parseDeliveryDateId,
-  shiftCurrentWeekId,
+  shiftCustomerDeliveryDateId,
   toDeliveryDateId,
-  upcomingWednesday,
+  upcomingCustomerDeliveryDate,
+  CUSTOMER_DELIVERY_WEEKDAYS,
 } from "@/utils/deliveryCalendar";
 import {
   lineAllocation,
@@ -340,6 +341,7 @@ function applyHandoff(
     loadedAt: handoff.loadedAt ?? order.loadedAt,
     coolerIds,
     packingNotes: handoff.packingNotes ?? order.packingNotes,
+    packingDraft: order.packingDraft,
     packerId:
       handoff.packerId === null
         ? undefined
@@ -664,6 +666,10 @@ function mapStandardOrder(
   const coolerIds = orderCoolerTokens(order).map((token) =>
     displayCooler(token, coolerLabels),
   );
+  const packingDraft = readPackingDraft(order);
+  const draftByProduct = new Map(
+    packingDraft.items.map((entry) => [entry.productId, entry.picks]),
+  );
   const items: PackingLine[] = (order.items ?? []).map((line, lineIndex) => {
     const name = line.name || line.itemName || "N/A";
     const match = orderLineOptions(
@@ -688,7 +694,12 @@ function mapStandardOrder(
         : line.subcategoryName?.trim() ||
           line.categoryName?.trim() ||
           categoryForItem(name);
-    const picks = picksFromOrderItem(line);
+    const savedPicks = picksFromOrderItem(line);
+    const draftPicks =
+      !line.packed && line.productId
+        ? (draftByProduct.get(line.productId) ?? [])
+        : [];
+    const picks = savedPicks.length ? savedPicks : draftPicks;
     const primaryId =
       picks[0]?.inventoryRecordId || line.inventoryRecordId?.trim() || "";
     const selected = primaryId
@@ -729,6 +740,7 @@ function mapStandardOrder(
     packerName,
     coolerIds: coolerIds.filter((id) => id !== COOLER_PLACEHOLDER),
     packingNotes: readPackingNotes(order),
+    packingDraft: packingDraft.items.length ? packingDraft : undefined,
     items,
   };
 }
@@ -760,6 +772,14 @@ function PackingDetail({
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [packingItemId, setPackingItemId] = useState<string | null>(null);
+  const [noteModalOpen, setNoteModalOpen] = useState(false);
+  const [noteDraft, setNoteDraft] = useState(order.packingNotes ?? "");
+  const [notePreviewOpen, setNotePreviewOpen] = useState(false);
+  const noteAnchorRef = useRef<HTMLDivElement>(null);
+  const [notePreviewBox, setNotePreviewBox] = useState<{
+    left: number;
+    bottom: number;
+  } | null>(null);
   const [openMenu, setOpenMenu] = useState<{
     id: string;
     anchor: HTMLElement;
@@ -951,26 +971,20 @@ function PackingDetail({
       });
       if (saved) {
         setValidationError(null);
-        setDraft((current) => ({
-          ...current,
-          packingStartedAt:
-            current.packingStartedAt ?? formatPackTimestamp(),
-        }));
       }
     } finally {
       setSaving(false);
     }
   }
 
-  const selectedCooler =
-    orderCoolerToken(draft) ||
-    coolerOptions[0]?.label ||
-    COOLER_PLACEHOLDER;
+  const selectedCooler = orderCoolerToken(draft) || COOLER_PLACEHOLDER;
+  const savedNote = draft.packingNotes?.trim() ?? "";
 
   const cell = "min-w-0 text-[13px] text-[#111118]";
 
-  return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#FAFAFA]">
+  return createPortal(
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#333333]/70 p-3 sm:p-6">
+      <div className="flex max-h-[calc(100dvh-1.5rem)] min-h-0 w-full max-w-[1120px] flex-col overflow-hidden rounded-[16px] bg-white shadow-[0_20px_60px_rgba(0,0,0,0.22)]">
       <div className="shrink-0 border-b border-[#00000014] bg-white px-4 pt-5 pb-4 md:px-7">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0">
@@ -980,26 +994,7 @@ function PackingDetail({
                 for {draft.customer}
               </span>
             </h1>
-            <p className="mt-1 text-[13px] text-[#8A8A8A]">
-              Delivery date{" "}
-              <span className="font-semibold text-[#111118]">
-                {draft.deliveryDate || "N/A"}
-              </span>
-            </p>
-            {locked && order.loadedAt ? (
-              <p className="mt-1 text-[13px] text-[#8A8A8A]">
-                Loaded {order.loadedAt}. Packing is locked.
-              </p>
-            ) : null}
-          </div>
-          <div className="flex w-full min-w-0 flex-col gap-3 sm:flex-row sm:items-start lg:max-w-[68%]">
-            <div className="w-full min-w-0 sm:max-w-[200px]">
-              <label
-                htmlFor="order-cooler-id"
-                className="mb-1 block text-[11px] font-semibold tracking-[0.06em] text-[#8A8A8A] uppercase"
-              >
-                Cooler ID<span className="text-danger"> *</span>
-              </label>
+            <div className="mt-3 w-full max-w-[240px]">
               <Select
                 value={selectedCooler}
                 disabled={locked}
@@ -1010,9 +1005,9 @@ function PackingDetail({
                     coolerIds: coolerAssigned(value) ? [value] : [],
                   }));
                 }}
-                aria-label="Cooler ID"
+                aria-label="Select Cooler"
                 options={[
-                  { value: COOLER_PLACEHOLDER, label: "Cooler" },
+                  { value: COOLER_PLACEHOLDER, label: "Select Cooler" },
                   ...coolerOptions.map((option) => ({
                     value: option.label,
                     label: option.label,
@@ -1020,32 +1015,26 @@ function PackingDetail({
                 ]}
               />
             </div>
-            <div className="min-w-0 flex-1">
-              <label
-                htmlFor="order-packing-notes"
-                className="mb-1 block text-[11px] font-semibold tracking-[0.06em] text-[#8A8A8A] uppercase"
-              >
-                Notes
-              </label>
-              <Textarea
-                id="order-packing-notes"
-                value={draft.packingNotes ?? ""}
-                disabled={locked}
-                onChange={(event) => {
-                  setValidationError(null);
-                  setDraft((current) => ({
-                    ...current,
-                    packingNotes: event.target.value,
-                  }));
-                }}
-                placeholder="Optional packing notes…"
-                className="min-h-[72px] resize-y text-[13px]"
-              />
-            </div>
-            <UserMenu className="hidden shrink-0 sm:flex sm:items-center" />
+            {locked && order.loadedAt ? (
+              <p className="mt-2 text-[13px] text-[#8A8A8A]">
+                Loaded {order.loadedAt}. Packing is locked.
+              </p>
+            ) : null}
+          </div>
+          <div className="text-left lg:text-right">
+            {draft.packerName ? (
+              <p className="text-[13px] font-medium text-[#111118]">
+                {draft.packerName}
+              </p>
+            ) : null}
+            <p className="mt-1 text-[13px] text-[#8A8A8A]">
+              Delivery date{" "}
+              <span className="font-semibold text-[#111118]">
+                {draft.deliveryDate || "N/A"}
+              </span>
+            </p>
           </div>
         </div>
-        <UserMenu className="mt-3 sm:hidden" />
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto bg-[#FAFAFA] px-4 py-5 md:px-7 md:py-5">
@@ -1155,7 +1144,7 @@ function PackingDetail({
                         inputMode="numeric"
                         aria-label={`Take quantity for ${item.name}`}
                         disabled={takeDisabled}
-                        value={taken > 0 ? String(taken) : ""}
+                        value={taken > 0 ? String(taken) : "0"}
                         placeholder="0"
                         title={
                           takeSplit
@@ -1291,54 +1280,123 @@ function PackingDetail({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[#00000014] bg-white px-4 py-4 md:gap-5 md:px-7">
-        <button
-          type="button"
-          onClick={requestClose}
-          disabled={saving}
-          className={cn(
-            "text-[14px] font-medium text-[#111118]",
-            saving && "pointer-events-none opacity-40",
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#00000014] bg-white px-4 py-4 md:gap-5 md:px-7">
+        <div ref={noteAnchorRef} className="relative">
+          {savedNote ? (
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                disabled={locked}
+                onClick={() => {
+                  setNoteDraft(draft.packingNotes ?? "");
+                  setNoteModalOpen(true);
+                  setNotePreviewOpen(false);
+                }}
+                className="text-[14px] font-medium disabled:opacity-40"
+                style={{ color: LINK_BLUE }}
+              >
+                Edit Note
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const box = noteAnchorRef.current?.getBoundingClientRect();
+                  if (box) {
+                    setNotePreviewBox({
+                      left: box.left,
+                      bottom: window.innerHeight - box.top + 10,
+                    });
+                  }
+                  setNotePreviewOpen((open) => !open);
+                }}
+                className="text-[14px] font-medium text-[#111118]"
+              >
+                View
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={locked}
+              onClick={() => {
+                setNoteDraft("");
+                setNoteModalOpen(true);
+              }}
+              className="text-[14px] font-medium disabled:opacity-40"
+              style={{ color: LINK_BLUE }}
+            >
+              + Add Note
+            </button>
           )}
-        >
-          Cancel & Close
-        </button>
-        {locked ? null : (
-          <>
-            <button
-              type="button"
-              onClick={() => void handleSave()}
-              disabled={saving}
-              className={cn(
-                "inline-flex items-center justify-center rounded-[8px] border border-[#00000014] bg-white px-5 py-2.5 text-[14px] font-semibold text-[#111118]",
-                saving && "pointer-events-none opacity-40",
-              )}
-            >
-              Save
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleReady()}
-              disabled={saving}
-              aria-busy={saving}
-              className={cn(
-                "inline-flex items-center justify-center gap-2 rounded-[8px] px-6 py-2.5 text-[14px] font-semibold text-white",
-                !allReady && !saving && "opacity-40",
-                saving && "pointer-events-none",
-              )}
-              style={{ background: ORANGE }}
-            >
-              {saving ? (
-                <>
-                  <Loader2 size={14} className="animate-spin" />
-                  Saving...
-                </>
-              ) : (
-                "Cooler Ready"
-              )}
-            </button>
-          </>
-        )}
+          {notePreviewOpen && savedNote && notePreviewBox
+            ? createPortal(
+                <div
+                  className="fixed z-[60] w-[min(420px,calc(100vw-3rem))] rounded-[12px] border border-[#00000014] bg-white px-4 py-3 shadow-[0_12px_32px_rgba(0,0,0,0.14)]"
+                  style={{
+                    left: notePreviewBox.left,
+                    bottom: notePreviewBox.bottom,
+                  }}
+                >
+                  <div className="text-[11px] font-semibold tracking-[0.06em] text-[#8A8A8A] uppercase">
+                    Note
+                  </div>
+                  <p className="mt-1.5 text-[13px] leading-snug whitespace-pre-wrap text-[#111118]">
+                    {savedNote}
+                  </p>
+                </div>,
+                document.body,
+              )
+            : null}
+        </div>
+        <div className="flex flex-wrap items-center justify-end gap-3 md:gap-5">
+          <button
+            type="button"
+            onClick={requestClose}
+            disabled={saving}
+            className={cn(
+              "text-[14px] font-medium text-[#111118]",
+              saving && "pointer-events-none opacity-40",
+            )}
+          >
+            Cancel & Close
+          </button>
+          {locked ? null : (
+            <>
+              <button
+                type="button"
+                onClick={() => void handleSave()}
+                disabled={saving}
+                className={cn(
+                  "inline-flex items-center justify-center rounded-[8px] border border-[#00000014] bg-white px-5 py-2.5 text-[14px] font-semibold text-[#111118]",
+                  saving && "pointer-events-none opacity-40",
+                )}
+              >
+                Save & Close
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleReady()}
+                disabled={saving}
+                aria-busy={saving}
+                className={cn(
+                  "inline-flex items-center justify-center gap-2 rounded-[8px] px-6 py-2.5 text-[14px] font-semibold text-white",
+                  !allReady && !saving && "opacity-40",
+                  saving && "pointer-events-none",
+                )}
+                style={{ background: ORANGE }}
+              >
+                {saving ? (
+                  <>
+                    <Loader2 size={14} className="animate-spin" />
+                    Saving...
+                  </>
+                ) : (
+                  "Cooler Ready"
+                )}
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       <ConfirmDialog
@@ -1349,7 +1407,57 @@ function PackingDetail({
         onClose={() => setLeaveConfirmOpen(false)}
         onConfirm={onClose}
       />
-    </div>
+
+      {noteModalOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#333333]/50 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="add-note-title"
+            className="w-full max-w-[520px] rounded-[16px] bg-white px-6 py-5 shadow-[0_20px_60px_rgba(0,0,0,0.22)]"
+          >
+            <h2
+              id="add-note-title"
+              className="text-[20px] font-semibold text-[#111118]"
+            >
+              {savedNote ? "Edit Note" : "Add Note"}
+            </h2>
+            <Textarea
+              value={noteDraft}
+              onChange={(event) => setNoteDraft(event.target.value)}
+              placeholder="Optional packing notes…"
+              className="mt-4 min-h-[140px] resize-y text-[13px]"
+            />
+            <div className="mt-5 flex items-center justify-end gap-4">
+              <button
+                type="button"
+                onClick={() => setNoteModalOpen(false)}
+                className="text-[14px] font-medium text-[#111118]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setValidationError(null);
+                  setDraft((current) => ({
+                    ...current,
+                    packingNotes: noteDraft,
+                  }));
+                  setNoteModalOpen(false);
+                  setNotePreviewOpen(false);
+                }}
+                className="inline-flex items-center justify-center rounded-[8px] bg-[#111118] px-4 py-2 text-[14px] font-semibold text-white"
+              >
+                {savedNote ? "Save Note" : "Add Note"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -1385,7 +1493,7 @@ export default function PackingCoolersPage() {
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState("");
   const [activeDateId, setActiveDateId] = useState(() =>
-    toDeliveryDateId(upcomingWednesday()),
+    toDeliveryDateId(upcomingCustomerDeliveryDate()),
   );
   const [activeOrderId, setActiveOrderId] = useState<string | null>(null);
   const [calendarOpen, setCalendarOpen] = useState(false);
@@ -1414,6 +1522,7 @@ export default function PackingCoolersPage() {
   const { chipRowRef, chips: deliveryChips } = useWeekChipWindow(
     activeDateId,
     deliveryCounts,
+    CUSTOMER_DELIVERY_WEEKDAYS,
   );
 
   const activeOrder =
@@ -1446,7 +1555,7 @@ export default function PackingCoolersPage() {
     return next;
   }, [hydrated, search, sortBy, activeDateId]);
 
-  const listWindow = useLazyWindow(
+  const listWindow = usePagedList(
     filtered,
     `${search}|${sortBy}|${activeDateId}`,
   );
@@ -1569,28 +1678,62 @@ export default function PackingCoolersPage() {
       const orderId = saved.recordId;
       try {
         let remote: ApiOrder | null = null;
-        if (!baseline.packingStartedAt && !saved.packingStartedAt) {
-          remote = await ordersApi.startPacking(orderId);
+        const coolerId = coolerUuid(orderCoolerToken(saved), coolerOptions);
+        const draftItems = saved.items
+          .filter((item) => !item.packed)
+          .map((item) => ({
+            productId: item.catalogItemId.trim(),
+            picks: lineAllocation(item),
+          }))
+          .filter(
+            (item) => isUuid(item.productId) && item.picks.length > 0,
+          );
+        saved = {
+          ...saved,
+          packingDraft: draftItems.length ? { items: draftItems } : undefined,
+        };
+
+        try {
+          remote = await ordersApi.savePackingProgress(orderId, {
+            packingNotes: saved.packingNotes?.trim() || null,
+            ...(coolerId ? { coolerId } : {}),
+            items: draftItems,
+          });
           saved = {
             ...saved,
             packingStartedAt:
               displayOperationalTimestamp(remote?.packingStartedAt) ??
+              saved.packingStartedAt ??
               formatPackTimestamp(),
+            packingNotes: saved.packingNotes ?? readPackingNotes(remote),
           };
-        }
-
-        if (orderCoolerToken(saved)) {
-          const assignment = coolerAssignments(
-            saved.items,
-            saved,
-            coolerOptions,
-          );
-          if (typeof assignment === "string") {
-            showError(assignment);
-            return false;
+        } catch (error) {
+          if (!(error instanceof ApiError) || (error.status !== 404 && error.status !== 405)) {
+            throw error;
           }
-          if (assignment.length) {
-            remote = await ordersApi.assignOrderCoolers(orderId, assignment);
+          if (!baseline.packingStartedAt && !saved.packingStartedAt) {
+            remote = await ordersApi.startPacking(orderId);
+            saved = {
+              ...saved,
+              packingStartedAt:
+                displayOperationalTimestamp(remote?.packingStartedAt) ??
+                formatPackTimestamp(),
+            };
+          }
+
+          if (orderCoolerToken(saved)) {
+            const assignment = coolerAssignments(
+              saved.items,
+              saved,
+              coolerOptions,
+            );
+            if (typeof assignment === "string") {
+              showError(assignment);
+              return false;
+            }
+            if (assignment.length) {
+              remote = await ordersApi.assignOrderCoolers(orderId, assignment);
+            }
           }
         }
 
@@ -1635,6 +1778,7 @@ export default function PackingCoolersPage() {
             packingStartedAt:
               fromServer?.packingStartedAt ?? saved.packingStartedAt,
             packingNotes: saved.packingNotes ?? fromServer?.packingNotes,
+            packingDraft: saved.packingDraft ?? fromServer?.packingDraft,
           };
         } else if (remote) {
           const fromServer = applyRemoteOrder(baseline, remote);
@@ -1647,6 +1791,7 @@ export default function PackingCoolersPage() {
             packingStartedAt:
               fromServer.packingStartedAt ?? saved.packingStartedAt,
             packingNotes: saved.packingNotes ?? fromServer?.packingNotes,
+            packingDraft: fromServer.packingDraft ?? saved.packingDraft,
           };
         }
       } catch (error) {
@@ -1686,9 +1831,8 @@ export default function PackingCoolersPage() {
         : {}),
     });
 
-    if (finish) {
-      setActiveOrderId(null);
-    } else {
+    setActiveOrderId(null);
+    if (!finish) {
       showSuccess("Packing progress saved.");
     }
     return true;
@@ -1714,90 +1858,12 @@ export default function PackingCoolersPage() {
       packedAt: mapped.packedAt ?? row.packedAt,
       loadedAt: mapped.loadedAt ?? row.loadedAt,
       packingNotes: row.packingNotes || mapped.packingNotes,
+      packingDraft: mapped.packingDraft ?? row.packingDraft,
     };
   }
 
   function cycleChip(delta: number) {
-    setActiveDateId((current) => shiftCurrentWeekId(current, delta));
-  }
-
-  if (activeOrder) {
-    return (
-      <PackingDetail
-        key={activeOrder.id}
-        order={activeOrder}
-        coolerOptions={coolerOptions}
-        locked={Boolean(activeOrder.loadedAt)}
-        onClose={() => setActiveOrderId(null)}
-        onSave={(updated) => commitPacking(activeOrder, updated, false)}
-        onPackLine={async (item, orderSnapshot) => {
-          if (!apiLive || !activeOrder.recordId) return true;
-          const productId = item.catalogItemId.trim();
-          const picks = lineAllocation(item);
-          const coolerId = coolerUuid(
-            orderCoolerToken(orderSnapshot),
-            coolerOptions,
-          );
-          if (!isUuid(productId) || !coolerId || !picks.length) {
-            showError(`"${item.name}" is missing cooler or inventory picks.`);
-            return false;
-          }
-          try {
-            const single = picks.length === 1 ? picks[0] : undefined;
-            const remote = await ordersApi.packItem(
-              activeOrder.recordId,
-              productId,
-              {
-                coolerId,
-                packed: true,
-                picks,
-                ...(single
-                  ? { inventoryRecordId: single.inventoryRecordId }
-                  : {}),
-              },
-            );
-            if (remote?.id || remote?.orderCode || remote?.status) {
-              setOrders((current) =>
-                current.map((row) =>
-                  row.id === activeOrder.id
-                    ? applyRemoteOrder(row, remote)
-                    : row,
-                ),
-              );
-            }
-            return true;
-          } catch (error) {
-            notifyApiError(error, "Failed to pack item and update inventory.");
-            return false;
-          }
-        }}
-        onUnpackLine={async (item) => {
-          if (!apiLive || !activeOrder.recordId) return true;
-          const productId = item.catalogItemId.trim();
-          if (!isUuid(productId)) return true;
-          try {
-            const remote = await ordersApi.unpackItem(
-              activeOrder.recordId,
-              productId,
-            );
-            if (remote?.id || remote?.orderCode || remote?.status) {
-              setOrders((current) =>
-                current.map((row) =>
-                  row.id === activeOrder.id
-                    ? applyRemoteOrder(row, remote)
-                    : row,
-                ),
-              );
-            }
-            return true;
-          } catch (error) {
-            notifyApiError(error, "Failed to unpack item and restore inventory.");
-            return false;
-          }
-        }}
-        onReady={(updated) => commitPacking(activeOrder, updated, true)}
-      />
-    );
+    setActiveDateId((current) => shiftCustomerDeliveryDateId(current, delta));
   }
 
   return (
@@ -1864,6 +1930,7 @@ export default function PackingCoolersPage() {
 
             {calendarOpen ? (
               <DeliveryDateCalendar
+                deliveryWeekdays={CUSTOMER_DELIVERY_WEEKDAYS}
                 minDateId={earliestCarouselChipId(activeDateId)}
                 dateCounts={deliveryCounts}
                 selectedDateId={activeDateId}
@@ -1948,12 +2015,23 @@ export default function PackingCoolersPage() {
                       </span>
                     </div>
                   ) : canAct ? (
-                    <Button
-                      variant="dark"
-                      onClick={() => openPacking(order)}
-                    >
-                      {packingActive ? "Packing" : "Start Packing"}
-                    </Button>
+                    packingActive ? (
+                      <button
+                        type="button"
+                        onClick={() => openPacking(order)}
+                        className="inline-flex h-9 items-center rounded-[10px] px-3.5 text-[12px] font-semibold text-white"
+                        style={{ background: ORANGE }}
+                      >
+                        Packing
+                      </button>
+                    ) : (
+                      <Button
+                        variant="dark"
+                        onClick={() => openPacking(order)}
+                      >
+                        Start Packing
+                      </Button>
+                    )
                   ) : (
                     <span className="text-[13px] text-[#8A8A8A]">
                       Not packed
@@ -2065,11 +2143,6 @@ export default function PackingCoolersPage() {
                     </div>
                   );
                 })}
-                <InfiniteScrollSentinel
-                  hasMore={listWindow.hasMore}
-                  loadedCount={listWindow.loadedCount}
-                  onLoadMore={listWindow.loadMore}
-                />
               </ScrollTable>
             ) : (
               <div className="mt-4 rounded-[10px] border border-[#00000014] bg-white px-6 py-12 text-center text-[14px] text-[#8A8A8A]">
@@ -2080,9 +2153,97 @@ export default function PackingCoolersPage() {
                     : "No orders match your filters."}
               </div>
             )}
+            {filtered.length ? (
+              <PaginationBar
+                page={listWindow.page}
+                total={listWindow.total}
+                pageSize={listWindow.pageSize}
+                onPageChange={listWindow.setPage}
+                onPageSizeChange={listWindow.setPageSize}
+              />
+            ) : null}
           </>
         )}
       </div>
+      {activeOrder ? (
+        <PackingDetail
+          key={activeOrder.id}
+          order={activeOrder}
+          coolerOptions={coolerOptions}
+          locked={Boolean(activeOrder.loadedAt)}
+          onClose={() => setActiveOrderId(null)}
+          onSave={(updated) => commitPacking(activeOrder, updated, false)}
+          onPackLine={async (item, orderSnapshot) => {
+            if (!apiLive || !activeOrder.recordId) return true;
+            const productId = item.catalogItemId.trim();
+            const picks = lineAllocation(item);
+            const coolerId = coolerUuid(
+              orderCoolerToken(orderSnapshot),
+              coolerOptions,
+            );
+            if (!isUuid(productId) || !coolerId || !picks.length) {
+              showError(`"${item.name}" is missing cooler or inventory picks.`);
+              return false;
+            }
+            try {
+              const single = picks.length === 1 ? picks[0] : undefined;
+              const remote = await ordersApi.packItem(
+                activeOrder.recordId,
+                productId,
+                {
+                  coolerId,
+                  packed: true,
+                  picks,
+                  ...(single
+                    ? { inventoryRecordId: single.inventoryRecordId }
+                    : {}),
+                },
+              );
+              if (remote?.id || remote?.orderCode || remote?.status) {
+                setOrders((current) =>
+                  current.map((row) =>
+                    row.id === activeOrder.id
+                      ? applyRemoteOrder(row, remote)
+                      : row,
+                  ),
+                );
+              }
+              return true;
+            } catch (error) {
+              notifyApiError(error, "Failed to pack item and update inventory.");
+              return false;
+            }
+          }}
+          onUnpackLine={async (item) => {
+            if (!apiLive || !activeOrder.recordId) return true;
+            const productId = item.catalogItemId.trim();
+            if (!isUuid(productId)) return true;
+            try {
+              const remote = await ordersApi.unpackItem(
+                activeOrder.recordId,
+                productId,
+              );
+              if (remote?.id || remote?.orderCode || remote?.status) {
+                setOrders((current) =>
+                  current.map((row) =>
+                    row.id === activeOrder.id
+                      ? applyRemoteOrder(row, remote)
+                      : row,
+                  ),
+                );
+              }
+              return true;
+            } catch (error) {
+              notifyApiError(
+                error,
+                "Failed to unpack item and restore inventory.",
+              );
+              return false;
+            }
+          }}
+          onReady={(updated) => commitPacking(activeOrder, updated, true)}
+        />
+      ) : null}
     </div>
   );
 }

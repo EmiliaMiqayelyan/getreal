@@ -18,9 +18,14 @@ export type ApiProduct = {
   finalMargin?: string | null;
   isLive?: boolean;
   /** When true, order quantity is capped at currently available inventory. */
+  limitOrderQuantityToAvailableInventory?: boolean;
+  limit_order_quantity_to_available_inventory?: boolean;
+  /** Older admin alias for limitOrderQuantityToAvailableInventory. */
   limitOrderQuantityToInventory?: boolean;
   /** Snake-case alias some product payloads use for limitOrderQuantityToInventory. */
   limit_order_quantity_to_inventory?: boolean;
+  /** Units still available to order after open customer orders. */
+  availableQuantity?: number;
   position?: number;
   /** Legacy fields from older collection */
   name?: string;
@@ -322,6 +327,18 @@ export type ApiOrder = {
   loadedAt?: string | null;
   packingNotes?: string | null;
   packing_notes?: string | null;
+  packingDraft?: {
+    items?: Array<{
+      productId?: string;
+      picks?: Array<{ inventoryRecordId?: string; quantity?: number }>;
+    }>;
+  } | null;
+  packing_draft?: {
+    items?: Array<{
+      productId?: string;
+      picks?: Array<{ inventoryRecordId?: string; quantity?: number }>;
+    }>;
+  } | null;
   /** On Route timestamp. `loadedAt` is the older field and may stay null. */
   onRouteAt?: string | null;
   deliveredAt?: string | null;
@@ -329,6 +346,15 @@ export type ApiOrder = {
   temperature?: number | null;
   coolerPickedUpAt?: string | null;
   returnedAt?: string | null;
+  /** Milk bottles recorded when the order moved to cooler pickup. */
+  returnedBottles?: number | null;
+  returned_bottles?: number | null;
+  /** Credit granted from this order's returned bottles, in cents. */
+  bottleCreditGrantedCents?: number | null;
+  bottle_credit_granted_cents?: number | null;
+  /** Bottle credit applied as a discount on this order, in cents. */
+  bottleCreditAppliedCents?: number | null;
+  bottle_credit_applied_cents?: number | null;
   cancelledAt?: string | null;
   archivedAt?: string | null;
   receivedAt?: string | null;
@@ -370,8 +396,21 @@ export type ApiUser = {
   city?: string | null;
   state?: string | null;
   zipCode?: string | null;
+  secondAddress?: string | null;
+  secondAptUnit?: string | null;
+  secondCity?: string | null;
+  secondState?: string | null;
+  secondZipCode?: string | null;
+  deliveryDay?: string | null;
+  secondDeliveryDay?: string | null;
+  deliveryDayOverride?: string | null;
+  secondDeliveryDayOverride?: string | null;
+  nextDeliveryDate?: string | null;
   heardFrom?: string | null;
   isSubscribed?: boolean;
+  /** Unused milk-bottle return credit, in cents. */
+  bottleCreditCents?: number | null;
+  bottle_credit_cents?: number | null;
   /** Order count from the customers list. */
   orderCount?: number | null;
   /** Lifetime spend in cents. */
@@ -451,6 +490,14 @@ export type ApiNotificationRule = {
   sentAt?: string | null;
   sent_at?: string | null;
   scheduledNotificationId?: string | null;
+  appDialogVisible?: boolean | string | null;
+  app_dialog_visible?: boolean | string | null;
+  appDialogHeadline?: string | null;
+  app_dialog_headline?: string | null;
+  appDialogBody?: string | null;
+  app_dialog_body?: string | null;
+  appDialogCoverUrl?: string | null;
+  app_dialog_cover_url?: string | null;
   createdAt?: string;
   updatedAt?: string;
 };

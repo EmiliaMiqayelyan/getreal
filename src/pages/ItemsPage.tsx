@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Plus } from "lucide-react";
 
 import { AddItemModal } from "@/components/items/AddItemModal";
@@ -13,12 +20,15 @@ import { ScrollTable } from "@/components/ui/ScrollTable";
 import { SearchField } from "@/components/ui/SearchField";
 import { Select } from "@/components/ui/Select";
 import { Tabs } from "@/components/ui/Tabs";
+import { DEFAULT_PAGE_LIMIT } from "@/constants/pagination";
 import { PINNED_HEADER, TABLE_HEADER } from "@/constants/table";
 import { useAppCatalog, useCatalogSlice } from "@/context/AppCatalogContext";
 import { useRolesUsers } from "@/context/RolesUsersContext";
+import { useAbortableEffect } from "@/hooks/useAbortableEffect";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useFloatingMenu } from "@/hooks/useFloatingMenu";
-import { useLazyWindow } from "@/hooks/useLazyWindow";
-import { InfiniteScrollSentinel } from "@/components/ui/InfiniteScrollSentinel";
+import { usePagedList } from "@/hooks/usePagedList";
+import { PaginationBar } from "@/components/ui/PaginationBar";
 import { useApiFeedback } from "@/hooks/useApiFeedback";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import {
@@ -31,8 +41,15 @@ import {
   resolveItemPhotoUrls,
   toCreateItemPayload,
 } from "@/lib/api";
-import { dollarsToCents } from "@/lib/api/mappers";
-import { persistLimitOrderQuantityToInventory } from "@/utils/inventoryOrderLimit";
+import {
+  dollarsToCents,
+  findCategoryIdByName,
+  findSubcategoryIdByName,
+} from "@/lib/api/mappers";
+import {
+  confirmLimitOrderQuantitySaved,
+  persistLimitOrderQuantityToInventory,
+} from "@/utils/inventoryOrderLimit";
 import type { CatalogSubcategory } from "@/lib/api/types";
 import type { ExportRequest } from "@/types/export";
 import { exportFilename } from "@/utils/csvExport";
@@ -302,8 +319,9 @@ export default function ItemsPage() {
   const canOpenItem = canEdit || canRemove || canEditPricing;
   const canToggleInventoryLimit = sessionPermissions.productsToggleLive;
 
+  const apiConfigured = isApiConfigured();
   const {
-    items: rows,
+    items: catalogRows,
     setItems,
     products,
     setProducts,
@@ -313,19 +331,31 @@ export default function ItemsPage() {
     subcategoryRecords,
     subcategoriesByCategory,
   } = useAppCatalog();
-  const { ready: catalogReady } = useCatalogSlice([
-    "items",
-    "categories",
-    "subcategories",
-    "distributors",
-    "sources",
-    "products",
-  ]);
+  const { ready: catalogReady } = useCatalogSlice(
+    apiConfigured
+      ? ["categories", "subcategories", "distributors", "sources", "products"]
+      : [
+          "items",
+          "categories",
+          "subcategories",
+          "distributors",
+          "sources",
+          "products",
+        ],
+  );
   const { notifyApiError, showSuccess } = useApiFeedback();
   const [query, setQuery] = useState("");
+  const debouncedQuery = useDebouncedValue(query.trim(), 300);
   const [subcategoryFilter, setSubcategoryFilter] = useState("");
   const [distributorFilter, setDistributorFilter] = useState("");
   const [sourceFilter, setSourceFilter] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_LIMIT);
+  const [total, setTotal] = useState(0);
+  const [remoteRows, setRemoteRows] = useState<Item[]>([]);
+  const [clientRows, setClientRows] = useState<Item[]>([]);
+  const [loading, setLoading] = useState(apiConfigured);
+  const [reloadKey, setReloadKey] = useState(0);
   const categoryNames = useMemo(
     () => categoryNamesFromCatalog(categories),
     [categories],
@@ -355,22 +385,21 @@ export default function ItemsPage() {
     );
   }
 
-  const distributorOptions = useMemo(
-    () => Array.from(new Set(rows.map((row) => row.distributor))).sort(),
-    [rows],
-  );
+  const distributorOptions = useMemo(() => {
+    const names = apiConfigured
+      ? distributors.map((entry) => entry.name)
+      : catalogRows.map((row) => row.distributor);
+    return Array.from(new Set(names.filter(Boolean))).sort();
+  }, [apiConfigured, catalogRows, distributors]);
 
-  const sourceOptions = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          rows
-            .map((row) => row.source.trim())
-            .filter((source) => source.length > 0 && source !== "—"),
-        ),
-      ).sort((a, b) => a.localeCompare(b)),
-    [rows],
-  );
+  const sourceOptions = useMemo(() => {
+    const names = apiConfigured
+      ? sources.map((entry) => entry.name)
+      : catalogRows.map((row) => row.source.trim());
+    return Array.from(
+      new Set(names.filter((source) => source.length > 0 && source !== "—")),
+    ).sort((a, b) => a.localeCompare(b));
+  }, [apiConfigured, catalogRows, sources]);
 
   const activeCategory = tab === "All" ? "" : tab;
 
@@ -389,19 +418,78 @@ export default function ItemsPage() {
     }
   }, [subcategoryFilter, subcategoryOptions]);
 
+  const selectedDistributorId = distributors.find(
+    (entry) => entry.name === distributorFilter,
+  )?.recordId;
+  const selectedSourceId = sources.find(
+    (entry) => entry.name === sourceFilter,
+  )?.recordId;
+  const selectedCategoryId =
+    tab === "All" ? undefined : findCategoryIdByName(categories, tab);
+  const selectedSubcategoryId =
+    subcategoryFilter && tab !== "All"
+      ? findSubcategoryIdByName(subcategoryRecords, tab, subcategoryFilter)
+      : undefined;
+  const clientFiltersActive = Boolean(
+    (distributorFilter && !selectedDistributorId) ||
+      (sourceFilter && !selectedSourceId) ||
+      (subcategoryFilter && !selectedSubcategoryId),
+  );
+  const clientPaged = !apiConfigured || clientFiltersActive;
+  const rows = apiConfigured
+    ? clientFiltersActive
+      ? clientRows
+      : remoteRows
+    : catalogRows;
+
+  const itemMapOptions = useMemo(
+    () => ({
+      categoriesById: new Map(
+        categories
+          .filter((entry) => entry.id && entry.name)
+          .map((entry) => [entry.id as string, entry.name as string]),
+      ),
+      subcategoriesById: subcategoryNamesById(subcategoryRecords),
+      distributorsById: new Map(
+        distributors.flatMap((entry) =>
+          entry.recordId ? [[entry.recordId, entry.name] as const] : [],
+        ),
+      ),
+      sourcesById: new Map(
+        sources.flatMap((entry) =>
+          entry.recordId ? [[entry.recordId, entry.name] as const] : [],
+        ),
+      ),
+    }),
+    [categories, distributors, sources, subcategoryRecords],
+  );
+
+  const mapItems = useCallback(
+    (items: Parameters<typeof mapApiItemToItem>[0][]) =>
+      items.map((item, index) => mapApiItemToItem(item, index, itemMapOptions)),
+    [itemMapOptions],
+  );
+
   const filtered = useMemo(() => {
     const normalized = query.trim().toLowerCase();
     return rows.filter((row) => {
       const matchesQuery =
+        !clientPaged ||
         !normalized ||
         row.name.toLowerCase().includes(normalized) ||
         row.merchandisingName.toLowerCase().includes(normalized);
-      const matchesCategory = tab === "All" || row.category === tab;
+      const matchesCategory =
+        !clientPaged || tab === "All" || row.category === tab;
       const matchesSubcategory =
-        !subcategoryFilter || row.subcategory === subcategoryFilter;
+        !clientPaged ||
+        !subcategoryFilter ||
+        row.subcategory === subcategoryFilter;
       const matchesDistributor =
-        !distributorFilter || row.distributor === distributorFilter;
-      const matchesSource = !sourceFilter || row.source === sourceFilter;
+        !clientPaged ||
+        !distributorFilter ||
+        row.distributor === distributorFilter;
+      const matchesSource =
+        !clientPaged || !sourceFilter || row.source === sourceFilter;
       return (
         matchesQuery &&
         matchesCategory &&
@@ -410,11 +498,88 @@ export default function ItemsPage() {
         matchesSource
       );
     });
-  }, [distributorFilter, query, rows, sourceFilter, subcategoryFilter, tab]);
+  }, [
+    clientPaged,
+    distributorFilter,
+    query,
+    rows,
+    sourceFilter,
+    subcategoryFilter,
+    tab,
+  ]);
 
-  const listWindow = useLazyWindow(
+  const listWindow = usePagedList(
     filtered,
-    `${query}|${tab}|${subcategoryFilter}|${distributorFilter}|${sourceFilter}`,
+    `${query}|${tab}|${subcategoryFilter}|${distributorFilter}|${sourceFilter}|${pageSize}`,
+  );
+  const visibleRows = clientPaged ? listWindow.visible : remoteRows;
+  const paginationPage = clientPaged ? listWindow.page : page;
+  const paginationTotal = clientPaged ? listWindow.total : total;
+  const paginationSize = clientPaged ? listWindow.pageSize : pageSize;
+  const listReady = apiConfigured ? catalogReady && !loading : catalogReady;
+
+  const filterKey = `${debouncedQuery}|${tab}|${subcategoryFilter}|${distributorFilter}|${sourceFilter}|${pageSize}`;
+  const [activeFilterKey, setActiveFilterKey] = useState(filterKey);
+  if (filterKey !== activeFilterKey) {
+    setActiveFilterKey(filterKey);
+    setPage(1);
+  }
+
+  useAbortableEffect(
+    async (signal) => {
+      if (!apiConfigured) {
+        setLoading(false);
+        return;
+      }
+      if (!catalogReady) return;
+      setLoading(true);
+      try {
+        if (clientFiltersActive) {
+          const listed = await itemsApi.list({ fresh: true });
+          if (signal.aborted) return;
+          const mapped = mapItems(listed);
+          setClientRows(mapped);
+          setRemoteRows(mapped);
+          setTotal(mapped.length);
+        } else {
+          const result = await itemsApi.listPage({
+            page,
+            limit: pageSize,
+            search: debouncedQuery || undefined,
+            category: tab === "All" ? undefined : tab,
+            categoryId: selectedCategoryId,
+            subcategoryId: selectedSubcategoryId,
+            distributorId: selectedDistributorId,
+            sourceId: selectedSourceId,
+            signal,
+          });
+          if (signal.aborted) return;
+          setRemoteRows(mapItems(result.items));
+          setTotal(result.total);
+        }
+      } catch (error) {
+        if (signal.aborted) return;
+        notifyApiError(error, "Failed to load items.");
+      } finally {
+        if (!signal.aborted) setLoading(false);
+      }
+    },
+    [
+      apiConfigured,
+      catalogReady,
+      clientFiltersActive,
+      debouncedQuery,
+      mapItems,
+      notifyApiError,
+      page,
+      pageSize,
+      reloadKey,
+      selectedCategoryId,
+      selectedDistributorId,
+      selectedSourceId,
+      selectedSubcategoryId,
+      tab,
+    ],
   );
 
   function selectTab(nextTab: string) {
@@ -534,7 +699,20 @@ export default function ItemsPage() {
     }
     if (isApiConfigured() && pathId) {
       void productsApi
-        .update(pathId, { limitOrderQuantityToInventory: enabled })
+        .update(pathId, {
+          limitOrderQuantityToAvailableInventory: enabled,
+          limitOrderQuantityToInventory: enabled,
+        })
+        .then(async () => {
+          const saved = await confirmLimitOrderQuantitySaved(
+            pathId,
+            enabled,
+            productsApi.get,
+          );
+          if (!saved) {
+            throw new Error("The server did not save the inventory limit.");
+          }
+        })
         .catch((error) => {
           setProducts((current) =>
             current.map((row) =>
@@ -600,6 +778,7 @@ export default function ItemsPage() {
     }
     showSuccess("Item deleted.");
     closeModal();
+    setReloadKey((current) => current + 1);
   }
 
   function publishSavedItem(saved: Item, previous: Item | null) {
@@ -699,7 +878,7 @@ export default function ItemsPage() {
             <div className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto sm:flex-nowrap">
               <ExportButton
                 entityLabel="items"
-                recordCount={filtered.length}
+                recordCount={paginationTotal}
                 filtersActive={Boolean(
                   query.trim() ||
                   subcategoryFilter ||
@@ -708,7 +887,38 @@ export default function ItemsPage() {
                   tab !== "All",
                 )}
                 onExport={async (request: ExportRequest) => {
-                  const source = request.scope === "all" ? rows : filtered;
+                  const sourceRows = apiConfigured
+                    ? mapItems(await itemsApi.list({ fresh: true }))
+                    : catalogRows;
+                  const source =
+                    request.scope === "all"
+                      ? sourceRows
+                      : sourceRows.filter((row) => {
+                          const normalized = query.trim().toLowerCase();
+                          const matchesQuery =
+                            !normalized ||
+                            row.name.toLowerCase().includes(normalized) ||
+                            row.merchandisingName
+                              .toLowerCase()
+                              .includes(normalized);
+                          const matchesCategory =
+                            tab === "All" || row.category === tab;
+                          const matchesSubcategory =
+                            !subcategoryFilter ||
+                            row.subcategory === subcategoryFilter;
+                          const matchesDistributor =
+                            !distributorFilter ||
+                            row.distributor === distributorFilter;
+                          const matchesSource =
+                            !sourceFilter || row.source === sourceFilter;
+                          return (
+                            matchesQuery &&
+                            matchesCategory &&
+                            matchesSubcategory &&
+                            matchesDistributor &&
+                            matchesSource
+                          );
+                        });
                   const slug =
                     request.scope === "all"
                       ? "items-all"
@@ -747,7 +957,7 @@ export default function ItemsPage() {
       />
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#FAFAFA] px-4 py-5 md:px-7 md:py-5">
-        {!catalogReady ? (
+        {!listReady ? (
           <AppLoader variant="table" label="Loading items" />
         ) : (
           <>
@@ -760,7 +970,7 @@ export default function ItemsPage() {
                   No items found
                 </EmptyStateBox>
               ) : null}
-              {listWindow.visible.map((row) => (
+              {visibleRows.map((row) => (
                 <div
                   key={row.id}
                   className="rounded-[12px] border border-[#00000014] bg-white p-3.5"
@@ -797,11 +1007,6 @@ export default function ItemsPage() {
                   </div>
                 </div>
               ))}
-              <InfiniteScrollSentinel
-                hasMore={listWindow.hasMore}
-                loadedCount={listWindow.loadedCount}
-                onLoadMore={listWindow.loadMore}
-              />
             </div>
 
             <ScrollTable fill minWidth={1200} className="hidden md:block">
@@ -840,8 +1045,8 @@ export default function ItemsPage() {
                 </div>
               ) : null}
 
-              {listWindow.visible.map((row, index) => {
-                const isLast = index === listWindow.visible.length - 1;
+              {visibleRows.map((row, index) => {
+                const isLast = index === visibleRows.length - 1;
                 return (
                   <div
                     key={row.id}
@@ -898,14 +1103,21 @@ export default function ItemsPage() {
                   </div>
                 );
               })}
-              <div className="col-span-full">
-                <InfiniteScrollSentinel
-                  hasMore={listWindow.hasMore}
-                  loadedCount={listWindow.loadedCount}
-                  onLoadMore={listWindow.loadMore}
-                />
-              </div>
             </ScrollTable>
+            <PaginationBar
+              page={paginationPage}
+              total={paginationTotal}
+              pageSize={paginationSize}
+              onPageChange={(nextPage) => {
+                if (clientPaged) listWindow.setPage(nextPage);
+                else setPage(nextPage);
+              }}
+              onPageSizeChange={(nextSize) => {
+                setPageSize(nextSize);
+                setPage(1);
+                listWindow.setPageSize(nextSize);
+              }}
+            />
           </>
         )}
       </div>
@@ -1068,6 +1280,7 @@ export default function ItemsPage() {
 
                 showSuccess(editing ? "Item updated." : "Item created.");
                 closeModal();
+                setReloadKey((current) => current + 1);
                 return;
               } catch (error) {
                 notifyApiError(error, "Failed to save item.");

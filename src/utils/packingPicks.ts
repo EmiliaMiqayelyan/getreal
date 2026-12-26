@@ -101,7 +101,9 @@ export function packingLineSummary(item: PackingLine): PackingLineSummary {
       option.distributor === first.distributor && option.source === first.source,
   );
   const source =
-    options.length === 1 || sameSource ? first.source : "Multiple sources";
+    options.length === 1 || sameSource
+      ? [first.distributor, first.source].filter(Boolean).join(" / ")
+      : "Multiple sources";
 
   const dated = [...options].sort((a, b) => {
     const aTime = a.expirationIso

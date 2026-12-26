@@ -37,4 +37,9 @@ export type PushNotification = {
   /** ISO datetime of the most recent send, when the API provides it. */
   lastSentAt: string | null;
   category: NotificationCategory | "";
+  /** When true, the customer app should show the in-app dialog. */
+  appDialogVisible: boolean;
+  appDialogHeadline: string;
+  appDialogBody: string;
+  appDialogCoverUrl: string;
 };

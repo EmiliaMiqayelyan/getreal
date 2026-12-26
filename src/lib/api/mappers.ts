@@ -269,6 +269,9 @@ export function mapApiUserToAdminCustomer(
     orderQuantity: finiteNumber(user.orderCount),
     lastOrderedDate: isoDateOnly(user.lastOrderDate),
     lifetimeTotal: centsToDollars(user.totalAmount ?? undefined),
+    bottleCredit: centsToDollars(
+      user.bottleCreditCents ?? user.bottle_credit_cents ?? undefined,
+    ),
     blocked: Boolean(user.isBlocked),
     subscribed: Boolean(user.isSubscribed),
     customerTag:
@@ -277,8 +280,17 @@ export function mapApiUserToAdminCustomer(
         : user.status === "regular"
           ? "Regular"
           : "",
-    deliveryDay: weekdayName(user.deliveryDate),
+    deliveryDay:
+      user.deliveryDay?.trim() || weekdayName(user.nextDeliveryDate || user.deliveryDate),
+    deliveryDayOverride: user.deliveryDayOverride?.trim() || undefined,
     zip: user.zipCode ?? undefined,
+    secondStreet: user.secondAddress?.trim() || undefined,
+    secondApt: user.secondAptUnit?.trim() || undefined,
+    secondCity: user.secondCity?.trim() || undefined,
+    secondState: user.secondState?.trim() || undefined,
+    secondZip: user.secondZipCode?.trim() || undefined,
+    secondDeliveryDay: user.secondDeliveryDay?.trim() || undefined,
+    secondDeliveryDayOverride: user.secondDeliveryDayOverride?.trim() || undefined,
     orders: [],
   };
 }
@@ -958,6 +970,13 @@ function readLastSentAt(rule: ApiNotificationRule): string | null {
   return null;
 }
 
+function readRuleFlag(rule: ApiNotificationRule, key: string): boolean {
+  const record = rule as Record<string, unknown>;
+  const snake = key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+  const value = record[key] ?? record[snake];
+  return value === true || value === "true" || value === 1 || value === "1";
+}
+
 function readCategory(rule: ApiNotificationRule): PushNotification["category"] {
   const value = ruleText(rule, "category");
   switch (value) {
@@ -1082,6 +1101,10 @@ export function mapApiNotificationRule(
     isSent: rule.isSent === true,
     lastSentAt: readLastSentAt(rule),
     category: readCategory(rule),
+    appDialogVisible: readRuleFlag(rule, "appDialogVisible"),
+    appDialogHeadline: ruleText(rule, "appDialogHeadline"),
+    appDialogBody: ruleText(rule, "appDialogBody"),
+    appDialogCoverUrl: ruleText(rule, "appDialogCoverUrl"),
   };
 }
 

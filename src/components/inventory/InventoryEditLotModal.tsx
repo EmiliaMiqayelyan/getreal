@@ -1,61 +1,92 @@
-import { Minus, Plus } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { ChevronDown, Minus, Plus, X } from "lucide-react";
 
-import { Button, ButtonSpinner } from "@/components/ui/Button";
-import { Input } from "@/components/ui/Input";
-import { Select } from "@/components/ui/Select";
+import { ButtonSpinner } from "@/components/ui/Button";
 import { useScrollLock } from "@/hooks/useScrollLock";
 import { cn } from "@/utils/cn";
+
+const PURPOSE_SUGGESTIONS = [
+  "Spoilage",
+  "Damaged in storage",
+  "Count correction",
+  "Sample",
+  "Customer return",
+] as const;
 
 export type InventoryEditLotModalProps = {
   open: boolean;
   mode: "edit" | "add";
   productName: string;
-  orderLabel?: string;
+  distributor: string;
+  source: string;
   currentQuantity?: number;
-  location: string;
-  locationOptions: readonly string[];
   quantity: number;
   reason: string;
   onQuantityChange: (value: number) => void;
-  onLocationChange: (value: string) => void;
   onReasonChange: (value: string) => void;
   onClose: () => void;
   onConfirm: () => void;
-  onRemove?: () => void;
   confirming?: boolean;
-  removing?: boolean;
 };
 
-function QtyStepper({
+function QtyControl({
   value,
   onChange,
-  min = 0,
+  disabled,
 }: {
   value: number;
   onChange: (value: number) => void;
-  min?: number;
+  disabled?: boolean;
 }) {
+  const [text, setText] = useState(String(value));
+
+  useEffect(() => {
+    setText(String(value));
+  }, [value]);
+
+  function commit(raw: string) {
+    const parsed = Number.parseInt(raw.replace(/[^\d]/g, ""), 10);
+    const next = Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
+    setText(String(next));
+    onChange(next);
+  }
+
   return (
-    <div className="flex shrink-0 items-center gap-2.5">
-      <button
-        type="button"
-        aria-label="Decrease quantity"
-        onClick={() => onChange(Math.max(min, value - 1))}
-        className="flex size-10 items-center justify-center rounded-[8px] bg-[#E8EEE9] text-[#111118] hover:bg-[#DDE6DF]"
-      >
-        <Minus size={13} strokeWidth={2.5} />
-      </button>
-      <span className="min-w-[1.25rem] text-center text-[15px] font-medium text-[#111118]">
-        {value}
-      </span>
-      <button
-        type="button"
-        aria-label="Increase quantity"
-        onClick={() => onChange(value + 1)}
-        className="flex size-10 items-center justify-center rounded-[8px] bg-[#E8EEE9] text-[#111118] hover:bg-[#DDE6DF]"
-      >
-        <Plus size={13} strokeWidth={2.5} />
-      </button>
+    <div className="flex items-center gap-3">
+      <input
+        inputMode="numeric"
+        aria-label="Available quantity"
+        disabled={disabled}
+        value={text}
+        onChange={(event) => {
+          const raw = event.target.value.replace(/[^\d]/g, "");
+          setText(raw);
+          if (raw === "") return;
+          onChange(Math.max(0, Number.parseInt(raw, 10) || 0));
+        }}
+        onBlur={() => commit(text)}
+        className="h-10 w-[72px] rounded-[8px] border border-[#E4E4E4] bg-white px-3 text-[14px] text-[#111118] outline-none focus:border-[#111118]/30 disabled:bg-[#F7F7F7]"
+      />
+      <div className="inline-flex h-10 items-center rounded-full bg-[#F3F3F1] px-1">
+        <button
+          type="button"
+          aria-label="Decrease quantity"
+          disabled={disabled || value <= 0}
+          onClick={() => onChange(Math.max(0, value - 1))}
+          className="flex size-8 items-center justify-center rounded-full text-[#6B7180] hover:bg-white disabled:opacity-40"
+        >
+          <Minus size={14} strokeWidth={2.25} />
+        </button>
+        <button
+          type="button"
+          aria-label="Increase quantity"
+          disabled={disabled}
+          onClick={() => onChange(value + 1)}
+          className="flex size-8 items-center justify-center rounded-full text-[#6B7180] hover:bg-white disabled:opacity-40"
+        >
+          <Plus size={14} strokeWidth={2.25} />
+        </button>
+      </div>
     </div>
   );
 }
@@ -64,165 +95,162 @@ export function InventoryEditLotModal({
   open,
   mode,
   productName,
-  orderLabel,
+  distributor,
+  source,
   currentQuantity,
-  location,
-  locationOptions,
   quantity,
   reason,
   onQuantityChange,
-  onLocationChange,
   onReasonChange,
   onClose,
   onConfirm,
-  onRemove,
   confirming = false,
-  removing = false,
 }: InventoryEditLotModalProps) {
   useScrollLock(open);
+  const purposeId = useId();
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [purposeOpen, setPurposeOpen] = useState(false);
+
+  useEffect(() => {
+    if (!open) setPurposeOpen(false);
+  }, [open]);
+
+  useEffect(() => {
+    if (!purposeOpen) return;
+    function onPointer(event: MouseEvent) {
+      if (!menuRef.current?.contains(event.target as Node)) {
+        setPurposeOpen(false);
+      }
+    }
+    window.addEventListener("mousedown", onPointer);
+    return () => window.removeEventListener("mousedown", onPointer);
+  }, [purposeOpen]);
+
   if (!open) return null;
 
-  const reasonOk = reason.trim().length >= 3;
-  const locationOk = location.trim().length > 0 && location !== "—";
-  const quantityOk = quantity >= 0;
+  const purposeOk = reason.trim().length > 0;
   const changed =
     mode === "add"
       ? quantity > 0
       : currentQuantity !== undefined && quantity !== currentQuantity;
-  const canConfirm =
-    reasonOk && locationOk && quantityOk && (mode === "add" ? quantity > 0 : changed);
-  const busy = confirming || removing;
-  const title = mode === "add" ? "Add inventory" : "Edit quantity";
+  const canConfirm = purposeOk && changed && !confirming;
+  const title = mode === "add" ? "Add Inventory" : "Edit Inventory";
 
   return (
-    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-[#111118]/40 p-4">
+    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-[#111118]/45 p-4">
       <div
         role="dialog"
+        aria-modal="true"
         aria-labelledby="inventory-edit-lot-title"
-        className="flex max-h-[min(92vh,640px)] w-full max-w-[480px] flex-col overflow-hidden rounded-[12px] bg-white shadow-[0_16px_48px_rgba(0,0,0,0.18)]"
+        className="flex w-full max-w-[520px] flex-col overflow-hidden rounded-[16px] bg-white shadow-[0_18px_50px_rgba(0,0,0,0.18)]"
       >
-        <div className="flex items-start justify-between gap-4 border-b border-[#00000014] px-6 pt-5 pb-3">
-          <div className="min-w-0">
-            <h2
-              id="inventory-edit-lot-title"
-              className="text-[18px] font-semibold text-[#111118]"
-            >
-              {title}
-            </h2>
-            <p className="mt-1 truncate text-[13px] text-[#6B7180]">{productName}</p>
-            {orderLabel && mode === "edit" ? (
-              <p className="mt-0.5 font-mono text-[12px] text-[#8A8A8A]">
-                Order {orderLabel}
-              </p>
-            ) : null}
-          </div>
+        <div className="flex items-start justify-between gap-4 px-7 pt-6">
+          <h2
+            id="inventory-edit-lot-title"
+            className="text-[20px] font-semibold tracking-tight text-[#111118]"
+          >
+            {title}
+          </h2>
           <button
             type="button"
             aria-label="Close"
-            disabled={busy}
+            disabled={confirming}
             onClick={onClose}
-            className="shrink-0 rounded-[8px] p-2 text-[#8A8A8A] hover:bg-[#F5F5F3] disabled:opacity-50"
+            className="rounded-[8px] p-1 text-[#8A8A8A] hover:bg-[#F5F5F3] disabled:opacity-50"
           >
-            ×
+            <X size={18} />
           </button>
         </div>
 
-        <div className="space-y-5 overflow-y-auto px-6 py-5">
-          {mode === "edit" && currentQuantity !== undefined ? (
-            <p className="text-[13px] text-[#6B7180]">
-              Current on-hand:{" "}
-              <span className="font-semibold text-[#111118]">
-                {currentQuantity}
-              </span>
-            </p>
-          ) : null}
+        <div className="px-7 pt-5 pb-2">
+          <p className="text-[15px] font-semibold text-[#111118]">{productName}</p>
+          <p className="mt-2 text-[13px] text-[#6B7180]">
+            Distributor:{" "}
+            <span className="text-[#111118]">{distributor || "—"}</span>
+          </p>
+          <p className="mt-1 text-[13px] text-[#6B7180]">
+            Source: <span className="text-[#111118]">{source || "—"}</span>
+          </p>
 
-          <div className="space-y-2">
-            <span className="text-[12px] font-medium tracking-wide text-[#6B7180] uppercase">
-              {mode === "add" ? "Quantity to add" : "New quantity"}
-            </span>
-            <QtyStepper
+          <div className="mt-6">
+            <p className="mb-2 text-[13px] font-medium text-[#111118]">
+              Available QTY
+            </p>
+            <QtyControl
               value={quantity}
-              min={0}
               onChange={onQuantityChange}
+              disabled={confirming}
             />
           </div>
 
-          <div className="space-y-2">
-            <span className="text-[12px] font-medium tracking-wide text-[#6B7180] uppercase">
-              Location
-            </span>
-            <Select
-              value={location}
-              onChange={onLocationChange}
-              aria-label="Storage location"
-              options={[
-                { value: "", label: "Select location" },
-                ...locationOptions.map((name) => ({ value: name, label: name })),
-                ...(location &&
-                location !== "—" &&
-                !locationOptions.includes(location)
-                  ? [{ value: location, label: location }]
-                  : []),
-              ]}
-            />
-          </div>
-
-          <div className="space-y-2">
+          <div className="relative mt-5" ref={menuRef}>
             <label
-              htmlFor="inventory-edit-reason"
-              className="text-[12px] font-medium tracking-wide text-[#6B7180] uppercase"
+              htmlFor={purposeId}
+              className="mb-2 block text-[13px] font-medium text-[#111118]"
             >
-              Reason (required)
+              Edit Purpose
             </label>
-            <Input
-              id="inventory-edit-reason"
-              value={reason}
-              onChange={(event) => onReasonChange(event.target.value)}
-              placeholder="e.g. spoilage, count correction, sample"
-              className="text-[13px]"
-            />
-            <p className="text-[12px] text-[#8A8A8A]">
-              Saved with the adjustment when the audit API is live. Until then,
-              quantity still updates via PATCH.
-            </p>
+            <div className="relative">
+              <input
+                id={purposeId}
+                value={reason}
+                disabled={confirming}
+                onChange={(event) => onReasonChange(event.target.value)}
+                placeholder="Why is this quantity changing?"
+                className="h-11 w-full rounded-[10px] border border-[#E4E4E4] bg-white px-3 pr-10 text-[13px] text-[#111118] outline-none placeholder:text-[#B0B0B0] focus:border-[#111118]/30 disabled:bg-[#F7F7F7]"
+              />
+              <button
+                type="button"
+                aria-label="Purpose suggestions"
+                aria-expanded={purposeOpen}
+                disabled={confirming}
+                onClick={() => setPurposeOpen((openMenu) => !openMenu)}
+                className="absolute top-1/2 right-2 -translate-y-1/2 rounded-[6px] p-1 text-[#8A8A8A] hover:bg-[#F5F5F3]"
+              >
+                <ChevronDown size={16} />
+              </button>
+            </div>
+            {purposeOpen ? (
+              <div className="absolute right-0 left-0 z-10 mt-1 overflow-hidden rounded-[10px] border border-[#00000014] bg-white py-1 shadow-[0_10px_28px_rgba(0,0,0,0.12)]">
+                {PURPOSE_SUGGESTIONS.map((suggestion) => (
+                  <button
+                    key={suggestion}
+                    type="button"
+                    className="block w-full px-3 py-2 text-left text-[13px] text-[#111118] hover:bg-[#F7F7F5]"
+                    onClick={() => {
+                      onReasonChange(suggestion);
+                      setPurposeOpen(false);
+                    }}
+                  >
+                    {suggestion}
+                  </button>
+                ))}
+              </div>
+            ) : null}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#00000014] px-6 py-4">
-          {mode === "edit" && onRemove ? (
-            <Button
-              type="button"
-              variant="ghost"
-              className="text-[#E25B5B] hover:bg-[#FCECEC]"
-              disabled={busy}
-              onClick={onRemove}
-            >
-              {removing ? <ButtonSpinner /> : null}
-              Remove lot
-            </Button>
-          ) : (
-            <span />
-          )}
-          <div className="ml-auto flex items-center gap-3">
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={busy}
-              onClick={onClose}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              disabled={!canConfirm || busy}
-              onClick={onConfirm}
-              className={cn(!canConfirm && "opacity-60")}
-            >
-              {confirming ? <ButtonSpinner /> : null}
-              {mode === "add" ? "Add" : "Save"}
-            </Button>
-          </div>
+        <div className="flex items-center justify-end gap-5 px-7 pt-4 pb-6">
+          <button
+            type="button"
+            disabled={confirming}
+            onClick={onClose}
+            className={cn(
+              "text-[14px] font-medium text-[#6B7180] hover:text-[#111118]",
+              confirming && "opacity-50",
+            )}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={!canConfirm}
+            onClick={onConfirm}
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-[10px] bg-[#2B2B2B] px-5 text-[14px] font-semibold text-white hover:bg-[#1A1A1A] disabled:opacity-40"
+          >
+            {confirming ? <ButtonSpinner /> : null}
+            Save Changes
+          </button>
         </div>
       </div>
     </div>

@@ -7,7 +7,7 @@ import { ExportButton } from "@/components/shared/ExportButton";
 import { LocationHover } from "@/components/shared/LocationHover";
 import { AppLoader } from "@/components/ui/AppLoader";
 import { IdPill } from "@/components/ui/Badge";
-import { InfiniteScrollSentinel } from "@/components/ui/InfiniteScrollSentinel";
+import { PaginationBar } from "@/components/ui/PaginationBar";
 import { ScrollTable } from "@/components/ui/ScrollTable";
 import { SearchField } from "@/components/ui/SearchField";
 import { Select } from "@/components/ui/Select";
@@ -18,7 +18,7 @@ import { useRolesUsers } from "@/context/RolesUsersContext";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useApiFeedback } from "@/hooks/useApiFeedback";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
-import { useLazyWindow } from "@/hooks/useLazyWindow";
+import { usePagedList } from "@/hooks/usePagedList";
 import {
   collectPaginated,
   downloadListExport,
@@ -49,7 +49,8 @@ import {
   customerFormFromRecord,
   type CustomerFormValues,
 } from "@/utils/customerForm";
-import { readOrderCoolerIds } from "@/utils/orderDetail";
+import { readOrderCoolerIds, readPackingNotes } from "@/utils/orderDetail";
+import { usePackingHandoff } from "@/context/PackingHandoffContext";
 import { paginatedListTotal } from "@/utils/listCounts";
 
 const COMPLETED_ORDER_STATUSES = [
@@ -222,6 +223,7 @@ function mapOrderItems(order: ApiOrder) {
     const quantity = line.quantity ?? 0;
     return {
       itemName: line.name || line.itemName || "N/A",
+      sourceName: line.sourceName?.trim() || "",
       quantity,
       unit: line.unit || "Each",
       pricePerUnit: price,
@@ -242,12 +244,28 @@ function mapApiOrderToCustomerOrder(
     deliveryDate: isoDateOnly(order.deliveryDate),
     deliveryAddress: "",
     orderPrice:
-      order.totalPrice != null ? centsToDollars(order.totalPrice) : 0,
+      order.totalPrice != null
+        ? Math.max(
+            0,
+            centsToDollars(order.totalPrice) -
+              centsToDollars(
+                order.bottleCreditAppliedCents ??
+                  order.bottle_credit_applied_cents ??
+                  0,
+              ),
+          )
+        : 0,
+    returnedBottles:
+      order.returnedBottles ?? order.returned_bottles ?? undefined,
+    bottleCreditApplied: centsToDollars(
+      order.bottleCreditAppliedCents ?? order.bottle_credit_applied_cents ?? 0,
+    ),
     paymentStatus: readPaymentStatus(order),
     status: mapOrderStatus(order.status),
     items: mapOrderItems(order),
     packerAssigned: readPackerName(order),
     coolerIds: readOrderCoolerIds(order),
+    packingNotes: readPackingNotes(order) || undefined,
     orderedAt: created ? formatOrderedAt(created) : undefined,
   };
 }
@@ -267,6 +285,10 @@ function applyOrderDetail(
       order.totalPrice != null ? mapped.orderPrice : fallback.orderPrice,
     packerAssigned: mapped.packerAssigned ?? fallback.packerAssigned,
     coolerIds: mapped.coolerIds?.length ? mapped.coolerIds : fallback.coolerIds,
+    packingNotes: mapped.packingNotes || fallback.packingNotes,
+    returnedBottles: mapped.returnedBottles ?? fallback.returnedBottles,
+    bottleCreditApplied:
+      mapped.bottleCreditApplied ?? fallback.bottleCreditApplied,
   };
 }
 
@@ -428,7 +450,18 @@ function mergeCustomerProfile(
     fullAddress: mapped.fullAddress,
     blocked: mapped.blocked,
     subscribed: mapped.subscribed,
+    bottleCredit: mapped.bottleCredit ?? current.bottleCredit,
     zip: mapped.zip,
+    deliveryDay: mapped.deliveryDay || current.deliveryDay,
+    deliveryDayOverride: mapped.deliveryDayOverride ?? current.deliveryDayOverride,
+    secondStreet: mapped.secondStreet ?? current.secondStreet,
+    secondApt: mapped.secondApt ?? current.secondApt,
+    secondCity: mapped.secondCity ?? current.secondCity,
+    secondState: mapped.secondState ?? current.secondState,
+    secondZip: mapped.secondZip ?? current.secondZip,
+    secondDeliveryDay: mapped.secondDeliveryDay ?? current.secondDeliveryDay,
+    secondDeliveryDayOverride:
+      mapped.secondDeliveryDayOverride ?? current.secondDeliveryDayOverride,
     recordId: mapped.recordId ?? current.recordId,
   };
 }
@@ -449,6 +482,13 @@ function customerFromForm(
     city: values.city || undefined,
     state: values.state || undefined,
     zip: values.zip || undefined,
+    deliveryDayOverride: values.deliveryDayOverride || undefined,
+    secondStreet: values.secondStreet || undefined,
+    secondApt: values.secondApt || undefined,
+    secondCity: values.secondCity || undefined,
+    secondState: values.secondState || undefined,
+    secondZip: values.secondZip || undefined,
+    secondDeliveryDayOverride: values.secondDeliveryDayOverride || undefined,
     shortLocation,
     fullAddress: formatFullAddress({
       street: values.street,
@@ -469,7 +509,13 @@ function OrderDetailDrawer({
   selected: SelectedOrder;
   onClose: () => void;
 }) {
-  const { customer, order } = selected;
+  const { packingByCode } = usePackingHandoff();
+  const { customer, order: selectedOrder } = selected;
+  const handoffNotes = packingByCode[selectedOrder.id]?.packingNotes?.trim();
+  const order = {
+    ...selectedOrder,
+    packingNotes: selectedOrder.packingNotes?.trim() || handoffNotes || undefined,
+  };
   const address = parseAddress(order.deliveryAddress || customer.fullAddress);
 
   return (
@@ -521,7 +567,7 @@ function OrderDetailDrawer({
                   "grid h-9 grid-cols-[1.6fr_50px_minmax(108px,1fr)_72px] items-center gap-2 border-b border-[#EBEBEB] bg-[#F9FAFB] px-4 text-[11px] font-semibold tracking-[0.06em] text-[#2E2E2E] uppercase",
                 )}
               >
-                <div>Item / Order ID</div>
+                <div>Item</div>
                 <div>Qty</div>
                 <div>Unit Price</div>
                 <div className="text-right">Total</div>
@@ -530,14 +576,16 @@ function OrderDetailDrawer({
                 <div
                   key={`${order.id}-${item.itemName}`}
                   className={cn(
-                    "grid min-h-[30px] grid-cols-[1.6fr_50px_minmax(108px,1fr)_72px] items-center gap-2 border-b border-[#E5E7EB] bg-white px-4 py-1 text-[12px] text-[#111118]",
+                    "grid min-h-[30px] grid-cols-[1.6fr_50px_minmax(108px,1fr)_72px] items-center gap-2 border-b border-[#E5E7EB] bg-white px-4 py-1.5 text-[12px] text-[#111118]",
                   )}
                 >
                   <div className="min-w-0">
                     <div>{item.itemName}</div>
-                    <div className="mt-0.5 font-mono text-[11px] text-[#8A8A8A]">
-                      {order.id}
-                    </div>
+                    {item.sourceName ? (
+                      <div className="mt-0.5 text-[11px] text-[#8A8A8A]">
+                        {item.sourceName}
+                      </div>
+                    ) : null}
                   </div>
                   <div>{item.quantity}</div>
                   <div className="whitespace-nowrap">
@@ -551,6 +599,12 @@ function OrderDetailDrawer({
                   </div>
                 </div>
               ))}
+              {order.bottleCreditApplied ? (
+                <div className="flex h-[30px] items-center justify-between border-t border-[#E5E7EB] bg-white px-4 text-[13px] text-[#111118]">
+                  <span>Bottle credit</span>
+                  <span>-{currency(order.bottleCreditApplied)}</span>
+                </div>
+              ) : null}
               <div
                 className={cn(
                   "flex h-[30px] items-center justify-between border-t border-[#E5E7EB] bg-white px-4 text-[#111118]",
@@ -590,7 +644,27 @@ function OrderDetailDrawer({
                 )}
               </div>
             </div>
+            {order.returnedBottles !== undefined ? (
+              <div>
+                <div className="text-[11px] font-semibold tracking-[0.06em] text-[#2E2E2E] uppercase">
+                  Return Bottles
+                </div>
+                <div className="mt-1 text-[13px] text-[#99A1AF]">
+                  {order.returnedBottles}
+                </div>
+              </div>
+            ) : null}
           </div>
+          {order.packingNotes?.trim() ? (
+            <div className="mt-4">
+              <div className="text-[11px] font-semibold tracking-[0.06em] text-[#2E2E2E] uppercase">
+                Notes
+              </div>
+              <p className="mt-1.5 text-[13px] leading-snug whitespace-pre-wrap text-[#111118]">
+                {order.packingNotes.trim()}
+              </p>
+            </div>
+          ) : null}
         </section>
 
         <section className="mt-6">
@@ -645,6 +719,63 @@ function OrderDetailDrawer({
             </div>
           </div>
         </section>
+
+        {customer.secondStreet || customer.secondZip ? (
+          <section className="mt-6">
+            <h3 className="mb-3 text-[13px] font-semibold text-[#111118]">
+              Second Address Delivery Information
+            </h3>
+            {customer.secondDeliveryDay ? (
+              <div className="mb-3 inline-flex rounded-[8px] bg-[#FFF0E8] px-2.5 py-1 text-[12px] font-medium text-[#E07A4F]">
+                {customer.secondDeliveryDay}
+              </div>
+            ) : null}
+            <div className="flex flex-col gap-3 bg-white">
+              <div>
+                <div className="text-[11px] font-semibold tracking-[0.06em] text-[#2E2E2E] uppercase">
+                  Street Address
+                </div>
+                <div className="mt-1 text-[13px] font-bold text-[#111118]">
+                  {customer.secondStreet || "—"}
+                </div>
+              </div>
+              <div className="grid grid-cols-4 gap-4">
+                <div>
+                  <div className="text-[11px] font-semibold tracking-[0.06em] text-[#2E2E2E] uppercase">
+                    Apt / Unit
+                  </div>
+                  <div className="mt-1 text-[13px] font-bold text-[#111118]">
+                    {customer.secondApt || "—"}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] font-semibold tracking-[0.06em] text-[#2E2E2E] uppercase">
+                    City
+                  </div>
+                  <div className="mt-1 text-[13px] font-bold text-[#111118]">
+                    {customer.secondCity || "—"}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] font-semibold tracking-[0.06em] text-[#2E2E2E] uppercase">
+                    State
+                  </div>
+                  <div className="mt-1 text-[13px] font-bold text-[#111118]">
+                    {customer.secondState || "—"}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] font-semibold tracking-[0.06em] text-[#2E2E2E] uppercase">
+                    Zip
+                  </div>
+                  <div className="mt-1 text-[13px] font-bold text-[#111118]">
+                    {customer.secondZip || "—"}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        ) : null}
       </div>
     </aside>
   );
@@ -901,6 +1032,11 @@ function CustomerTable({
                     <span className="shrink-0">
                       · {customer.orderQuantity} orders
                     </span>
+                    {customer.bottleCredit ? (
+                      <span className="shrink-0 text-[#1C5752]">
+                        · {currency(customer.bottleCredit)} credit
+                      </span>
+                    ) : null}
                   </div>
                 </button>
                 <div className="shrink-0 text-right">
@@ -1036,6 +1172,11 @@ function CustomerTable({
                     </div>
                     <div className="text-[13px] font-semibold text-[#111118]">
                       {currency(customer.lifetimeTotal)}
+                      {customer.bottleCredit ? (
+                        <div className="text-[11px] font-medium text-[#1C5752]">
+                          {currency(customer.bottleCredit)} credit
+                        </div>
+                      ) : null}
                     </div>
                     <div className="text-[13px] text-[#111118]">
                       {formatShortDate(customer.lastOrderedDate)}
@@ -1102,12 +1243,11 @@ export default function CustomersPage() {
   const [editSaving, setEditSaving] = useState(false);
   const editRequestRef = useRef(0);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_LIMIT);
   const [total, setTotal] = useState(() =>
     apiConfigured ? 0 : ADMIN_CUSTOMERS.length,
   );
   const [loadingMore, setLoadingMore] = useState(false);
-  const [listExhausted, setListExhausted] = useState(false);
-  const loadLock = useRef(false);
   const listFetchGen = useRef(0);
   const loadedOrderIds = useRef(new Set<string>());
   const loadedCustomerOrders = useRef(new Set<string>());
@@ -1116,10 +1256,10 @@ export default function CustomersPage() {
 
   // Restart the list when server search changes so the fetch runs once at page 1.
   const [searchForPage, setSearchForPage] = useState(debouncedQuery);
-  if (debouncedQuery !== searchForPage) {
-    setSearchForPage(debouncedQuery);
+  const filterKey = `${debouncedQuery}|${zipFilter}|${orderCountFilter}`;
+  if (filterKey !== searchForPage) {
+    setSearchForPage(filterKey);
     setPage(1);
-    setListExhausted(false);
     setExpandedId(null);
     setSelected(null);
     loadedCustomerOrders.current.clear();
@@ -1130,18 +1270,26 @@ export default function CustomersPage() {
     if (!apiConfigured) return;
     standardOrdersPromise = null;
     const fetchGen = ++listFetchGen.current;
-    const append = page > 1;
-    loadLock.current = true;
-    if (append) setLoadingMore(true);
-    else setLoading(true);
+    const clientFiltersActive = Boolean(zipFilter || orderCountFilter);
+    setLoading(true);
 
-    void usersApi
-      .list({
-        page,
-        limit: DEFAULT_PAGE_LIMIT,
-        role: "customer",
-        ...(debouncedQuery ? { search: debouncedQuery } : {}),
-      })
+    const request = clientFiltersActive
+      ? collectPaginated((nextPage, limit) =>
+          usersApi.list({
+            page: nextPage,
+            limit,
+            role: "customer",
+            ...(debouncedQuery ? { search: debouncedQuery } : {}),
+          }),
+        ).then((items) => ({ items, total: items.length }))
+      : usersApi.list({
+          page,
+          limit: pageSize,
+          role: "customer",
+          ...(debouncedQuery ? { search: debouncedQuery } : {}),
+        });
+
+    void request
       .then((result) => {
         if (fetchGen !== listFetchGen.current) return;
         const mapped = result.items.map(mapApiUserToAdminCustomer);
@@ -1149,25 +1297,12 @@ export default function CustomersPage() {
           const previousOrders = new Map(
             current.map((customer) => [customer.id, customer.orders]),
           );
-          const withOrders = mapped.map((customer) => ({
+          return mapped.map((customer) => ({
             ...customer,
             orders: previousOrders.get(customer.id) ?? [],
           }));
-          if (!append) return withOrders;
-          const seen = new Set(current.map((customer) => customer.id));
-          const extra = withOrders.filter((customer) => !seen.has(customer.id));
-          return extra.length === 0 ? current : [...current, ...extra];
         });
         setTotal(result.total);
-        const reachedEnd =
-          mapped.length < DEFAULT_PAGE_LIMIT ||
-          (append &&
-            mapped.every((customer) =>
-              customersRef.current.some(
-                (existing) => existing.id === customer.id,
-              ),
-            ));
-        if (reachedEnd) setListExhausted(true);
       })
       .catch((error) => {
         if (fetchGen !== listFetchGen.current) return;
@@ -1175,11 +1310,18 @@ export default function CustomersPage() {
       })
       .finally(() => {
         if (fetchGen !== listFetchGen.current) return;
-        loadLock.current = false;
         setLoading(false);
         setLoadingMore(false);
       });
-  }, [apiConfigured, debouncedQuery, notifyApiError, page]);
+  }, [
+    apiConfigured,
+    debouncedQuery,
+    notifyApiError,
+    orderCountFilter,
+    page,
+    pageSize,
+    zipFilter,
+  ]);
 
   useEffect(() => {
     if (!apiConfigured || !expandedId) return;
@@ -1274,14 +1416,13 @@ export default function CustomersPage() {
     );
   }, [apiConfigured, customers, debouncedQuery, orderCountFilter, zipFilter]);
 
-  const localWindow = useLazyWindow(
+  const localWindow = usePagedList(
     filtered,
     `${debouncedQuery}|${zipFilter}|${orderCountFilter}`,
   );
-  const visibleCustomers = apiConfigured ? filtered : localWindow.visible;
-  const hasMore = apiConfigured
-    ? !listExhausted && customers.length < total
-    : localWindow.hasMore;
+  const clientFiltersActive = Boolean(zipFilter || orderCountFilter);
+  const visibleCustomers =
+    apiConfigured && !clientFiltersActive ? filtered : localWindow.visible;
 
   function closeEdit() {
     if (editSaving) return;
@@ -1361,9 +1502,6 @@ export default function CustomersPage() {
         name,
         firstName: values.firstName,
         lastName: values.lastName,
-        ...(values.email !== previous.email.trim()
-          ? { email: values.email }
-          : {}),
         phoneNumber: values.phone,
         address: values.street,
         aptUnit: values.apt,
@@ -1371,8 +1509,13 @@ export default function CustomersPage() {
         state: values.state,
         // Customer ZIP updates are checked against the delivery list.
         ...(values.zip !== previous.zip.trim() ? { zipCode: values.zip } : {}),
-        isSubscribed: values.subscribed,
-        isBlocked: values.blocked,
+        secondAddress: values.secondStreet,
+        secondAptUnit: values.secondApt,
+        secondCity: values.secondCity,
+        secondState: values.secondState,
+        secondZipCode: values.secondZip,
+        deliveryDayOverride: values.deliveryDayOverride || null,
+        secondDeliveryDayOverride: values.secondDeliveryDayOverride || null,
       });
       const mapped = mergeCustomerProfile(
         nextCustomer,
@@ -1393,22 +1536,12 @@ export default function CustomersPage() {
     }
   }
 
-  function loadMoreCustomers() {
-    if (apiConfigured) {
-      if (loadLock.current || listExhausted || customers.length >= total)
-        return;
-      loadLock.current = true;
-      setPage((current) => current + 1);
-      return;
-    }
-    localWindow.loadMore();
-  }
-
   const active = visibleCustomers.filter((customer) => !customer.blocked);
   const inactive = visibleCustomers.filter((customer) => customer.blocked);
 
-  const clientFiltersActive = Boolean(zipFilter || orderCountFilter);
   const serverPagedList = apiConfigured && !clientFiltersActive;
+  const paginationTotal = serverPagedList ? total : localWindow.total;
+  const paginationPage = serverPagedList ? page : localWindow.page;
   const activeCount = paginatedListTotal(
     serverPagedList,
     total,
@@ -1577,13 +1710,20 @@ export default function CustomersPage() {
                 />
               </section>
 
-              <InfiniteScrollSentinel
-                hasMore={hasMore}
-                loading={loadingMore}
-                loadedCount={
-                  apiConfigured ? customers.length : localWindow.loadedCount
-                }
-                onLoadMore={loadMoreCustomers}
+              <PaginationBar
+                page={paginationPage}
+                total={paginationTotal}
+                pageSize={serverPagedList ? pageSize : localWindow.pageSize}
+                disabled={loading || loadingMore}
+                onPageChange={(nextPage) => {
+                  if (serverPagedList) setPage(nextPage);
+                  else localWindow.setPage(nextPage);
+                }}
+                onPageSizeChange={(nextSize) => {
+                  setPageSize(nextSize);
+                  setPage(1);
+                  localWindow.setPageSize(nextSize);
+                }}
               />
             </>
           )}
