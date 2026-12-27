@@ -199,6 +199,23 @@ export type ApiInventory = {
   status?: string | null;
   createdAt?: string;
   updatedAt?: string;
+  /** Quantity-edit history, when GET /inventory includes it. */
+  editReasons?: Array<{
+    at?: string;
+    createdAt?: string;
+    by?: string;
+    userName?: string;
+    reason?: string;
+    purpose?: string;
+  }>;
+  adjustments?: Array<{
+    at?: string;
+    createdAt?: string;
+    by?: string;
+    userName?: string;
+    reason?: string;
+    purpose?: string;
+  }>;
 };
 
 /** One fridge that still has this order line in stock. FIFO by expiration. */

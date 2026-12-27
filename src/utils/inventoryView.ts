@@ -2,6 +2,12 @@ import type { ApiInventory } from "@/lib/api/types";
 import type { Item } from "@/types/item";
 import { ITEM_CATEGORIES, ITEM_SUBCATEGORIES } from "@/types/item";
 import { codeFrom, findByEntityRef, isUuid } from "@/utils/entityIds";
+import {
+  mergeInventoryEditReasons,
+  readInventoryEditReasons,
+  readStoredInventoryEditReasons,
+  type InventoryEditReason,
+} from "@/utils/inventoryEditReasons";
 import { getItemUnitLabel } from "@/utils/items";
 
 export type InventoryLot = {
@@ -19,6 +25,8 @@ export type InventoryLot = {
   location: string;
   /** Address revealed when the location cell is hovered. */
   address: string;
+  /** Quantity-edit history shown from the LIMIT / View Reason cell. */
+  editReasons: InventoryEditReason[];
 };
 
 export type InventoryProduct = {
@@ -180,6 +188,10 @@ function lotFromRow(
       "—",
     location,
     address,
+    editReasons: mergeInventoryEditReasons(
+      readInventoryEditReasons(row),
+      readStoredInventoryEditReasons(row.id?.trim() || `inv-${index}`),
+    ),
   };
 }
 

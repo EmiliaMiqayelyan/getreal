@@ -26,6 +26,7 @@ export type InventoryEditLotModalProps = {
   onReasonChange: (value: string) => void;
   onClose: () => void;
   onConfirm: () => void;
+  onRemove?: () => void;
   confirming?: boolean;
 };
 
@@ -104,6 +105,7 @@ export function InventoryEditLotModal({
   onReasonChange,
   onClose,
   onConfirm,
+  onRemove,
   confirming = false,
 }: InventoryEditLotModalProps) {
   useScrollLock(open);
@@ -142,7 +144,7 @@ export function InventoryEditLotModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="inventory-edit-lot-title"
-        className="flex w-full max-w-[520px] flex-col overflow-hidden rounded-[16px] bg-white shadow-[0_18px_50px_rgba(0,0,0,0.18)]"
+        className="flex w-full max-w-[560px] flex-col overflow-hidden rounded-[16px] bg-white shadow-[0_18px_50px_rgba(0,0,0,0.18)]"
       >
         <div className="flex items-start justify-between gap-4 px-7 pt-6">
           <h2
@@ -164,13 +166,12 @@ export function InventoryEditLotModal({
 
         <div className="px-7 pt-5 pb-2">
           <p className="text-[15px] font-semibold text-[#111118]">{productName}</p>
-          <p className="mt-2 text-[13px] text-[#6B7180]">
-            Distributor:{" "}
+          <div className="mt-2 grid grid-cols-[88px_1fr] gap-y-1 text-[13px]">
+            <span className="text-[#6B7180]">Distributor:</span>
             <span className="text-[#111118]">{distributor || "—"}</span>
-          </p>
-          <p className="mt-1 text-[13px] text-[#6B7180]">
-            Source: <span className="text-[#111118]">{source || "—"}</span>
-          </p>
+            <span className="text-[#6B7180]">Source:</span>
+            <span className="text-[#111118]">{source || "—"}</span>
+          </div>
 
           <div className="mt-6">
             <p className="mb-2 text-[13px] font-medium text-[#111118]">
@@ -196,7 +197,7 @@ export function InventoryEditLotModal({
                 value={reason}
                 disabled={confirming}
                 onChange={(event) => onReasonChange(event.target.value)}
-                placeholder="Why is this quantity changing?"
+                placeholder=""
                 className="h-11 w-full rounded-[10px] border border-[#E4E4E4] bg-white px-3 pr-10 text-[13px] text-[#111118] outline-none placeholder:text-[#B0B0B0] focus:border-[#111118]/30 disabled:bg-[#F7F7F7]"
               />
               <button
@@ -230,27 +231,44 @@ export function InventoryEditLotModal({
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-5 px-7 pt-4 pb-6">
-          <button
-            type="button"
-            disabled={confirming}
-            onClick={onClose}
-            className={cn(
-              "text-[14px] font-medium text-[#6B7180] hover:text-[#111118]",
-              confirming && "opacity-50",
-            )}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled={!canConfirm}
-            onClick={onConfirm}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-[10px] bg-[#2B2B2B] px-5 text-[14px] font-semibold text-white hover:bg-[#1A1A1A] disabled:opacity-40"
-          >
-            {confirming ? <ButtonSpinner /> : null}
-            Save Changes
-          </button>
+        <div className="flex items-center justify-between gap-5 px-7 pt-4 pb-6">
+          {mode === "edit" && onRemove ? (
+            <button
+              type="button"
+              disabled={confirming}
+              onClick={onRemove}
+              className={cn(
+                "text-[14px] font-medium text-[#E25B5B] hover:text-[#C94444]",
+                confirming && "opacity-50",
+              )}
+            >
+              Remove
+            </button>
+          ) : (
+            <span />
+          )}
+          <div className="flex items-center gap-5">
+            <button
+              type="button"
+              disabled={confirming}
+              onClick={onClose}
+              className={cn(
+                "text-[14px] font-medium text-[#6B7180] hover:text-[#111118]",
+                confirming && "opacity-50",
+              )}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={!canConfirm}
+              onClick={onConfirm}
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-[10px] bg-[#2B2B2B] px-5 text-[14px] font-semibold text-white hover:bg-[#1A1A1A] disabled:opacity-40"
+            >
+              {confirming ? <ButtonSpinner /> : null}
+              Save Changes
+            </button>
+          </div>
         </div>
       </div>
     </div>

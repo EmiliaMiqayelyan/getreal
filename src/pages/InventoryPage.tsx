@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 
 import { InventoryEditLotModal } from "@/components/inventory/InventoryEditLotModal";
+import { InventoryEditReasonPopover } from "@/components/inventory/InventoryEditReasonPopover";
 
 import { Header } from "@/components/layout/AdminHeader";
 import { LocationHover } from "@/components/shared/LocationHover";
@@ -35,6 +36,7 @@ import {
   createMockReceivedOrders,
   type MockReceivedOrder,
 } from "@/data/inventoryMock";
+import { getSessionUserName } from "@/lib/auth";
 import { inventoryApi, isApiConfigured, itemsApi } from "@/lib/api";
 import { buildInventoryPayload } from "@/lib/api/inventory";
 import { expirationTimestamp } from "@/lib/api/inventory";
@@ -44,6 +46,12 @@ import type { Item } from "@/types/item";
 import { cn } from "@/utils/cn";
 import { categoryNamesFromCatalog } from "@/utils/categories";
 import { isUuid, recordRef } from "@/utils/entityIds";
+import {
+  appendStoredInventoryEditReason,
+  mergeInventoryEditReasons,
+  readStoredInventoryEditReasons,
+  type InventoryEditReason,
+} from "@/utils/inventoryEditReasons";
 import { floatingMenuStyle } from "@/utils/floatingMenu";
 import {
   appendUnreceivedItems,
@@ -188,7 +196,33 @@ function nextUnusedLocation(used: string[]) {
 }
 
 const GRID =
-  "grid grid-cols-[28px_minmax(72px,0.9fr)_minmax(110px,1.15fr)_minmax(100px,1fr)_minmax(128px,1.15fr)_minmax(84px,0.75fr)_minmax(72px,0.6fr)_minmax(112px,0.8fr)_minmax(96px,0.9fr)_52px] items-center gap-x-3 px-4";
+  "grid grid-cols-[minmax(78px,0.7fr)_minmax(108px,1.1fr)_minmax(108px,1.05fr)_minmax(118px,1.05fr)_minmax(64px,0.55fr)_minmax(70px,0.55fr)_minmax(72px,0.6fr)_minmax(76px,0.65fr)_minmax(80px,0.65fr)_40px] items-center gap-x-2.5 px-4";
+
+function attachStoredEditReasons(
+  sections: InventorySection[],
+): InventorySection[] {
+  return sections.map((section) => ({
+    ...section,
+    products: section.products.map((product) => ({
+      ...product,
+      lots: product.lots.map((lot) => ({
+        ...lot,
+        editReasons: mergeInventoryEditReasons(
+          lot.editReasons,
+          readStoredInventoryEditReasons(lot.recordId),
+        ),
+      })),
+    })),
+  }));
+}
+
+function nextEditReason(reason: string): InventoryEditReason {
+  return {
+    at: new Date().toISOString(),
+    by: getSessionUserName(),
+    reason,
+  };
+}
 
 const STOCK_GRID =
   "grid grid-cols-[minmax(84px,0.7fr)_minmax(110px,1.25fr)_36px_44px_minmax(84px,0.7fr)_minmax(88px,0.75fr)_minmax(112px,1fr)_24px_36px_minmax(104px,0.7fr)] items-center gap-x-3 px-4";
@@ -1176,6 +1210,7 @@ function withStoredOrder(current: InventorySection[], order: ReceivedOrder) {
           unit: item.unit,
           location: placement.location,
           address: placement.location,
+          editReasons: [],
         });
       });
     }
@@ -1270,14 +1305,16 @@ export default function InventoryPage() {
   );
 
   const sections = useMemo(() => {
-    if (!liveInventory) return localSections;
-    return appendUnreceivedItems(
-      buildInventorySections(
-        catalogItems,
-        liveRows ?? [],
-        categoryNamesFromCatalog(categories),
+    if (!liveInventory) return attachStoredEditReasons(localSections);
+    return attachStoredEditReasons(
+      appendUnreceivedItems(
+        buildInventorySections(
+          catalogItems,
+          liveRows ?? [],
+          categoryNamesFromCatalog(categories),
+        ),
+        unreceivedItems,
       ),
-      unreceivedItems,
     );
   }, [
     catalogItems,
@@ -1633,6 +1670,7 @@ export default function InventoryPage() {
             quantity: Math.max(0, Math.round(lotEditQty)),
             reason,
           });
+          appendStoredInventoryEditReason(lot.recordId, nextEditReason(reason));
           await reloadInventoryRows();
           setLotEditTarget(null);
         } catch (error) {
@@ -1653,9 +1691,15 @@ export default function InventoryPage() {
               const lots = [...product.lots];
               const existing = lots[lotEditTarget.lotIndex];
               if (!existing) return product;
+              const entry = nextEditReason(reason);
+              appendStoredInventoryEditReason(existing.recordId, entry);
               lots[lotEditTarget.lotIndex] = {
                 ...existing,
                 qty: Math.max(0, Math.round(lotEditQty)),
+                editReasons: mergeInventoryEditReasons(
+                  existing.editReasons,
+                  [entry],
+                ),
               };
               return { ...product, lots };
             }),
@@ -1682,13 +1726,19 @@ export default function InventoryPage() {
     if (liveInventory) {
       setSavingLotEdit(true);
       try {
-        await inventoryApi.create(
+        const created = await inventoryApi.create(
           buildInventoryPayload({
             itemId,
             quantity,
             location,
           }),
         );
+        if (created.id) {
+          appendStoredInventoryEditReason(
+            created.id,
+            nextEditReason(reason),
+          );
+        }
         await reloadInventoryRows();
         setExpanded((current) => new Set(current).add(lotEditProduct.id));
         setLotEditTarget(null);
@@ -1708,8 +1758,11 @@ export default function InventoryPage() {
           products: section.products.map((product) => {
             if (product.id !== lotEditTarget.productId) return product;
             const stamp = Date.now();
+            const recordId = `local-add-${stamp}`;
+            const entry = nextEditReason(reason);
+            appendStoredInventoryEditReason(recordId, entry);
             const lot: InventoryLot = {
-              recordId: `local-add-${stamp}`,
+              recordId,
               catalogItemId: itemId || product.id,
               orderId: "Manual",
               distributor: product.distributor,
@@ -1720,6 +1773,7 @@ export default function InventoryPage() {
               unit: product.unit,
               location,
               address: location,
+              editReasons: [entry],
             };
             return { ...product, lots: [...product.lots, lot] };
           }),
@@ -2185,7 +2239,7 @@ export default function InventoryPage() {
                       {sections.map((section) => (
                         <div key={section.id}>
                           <ScrollTable
-                            minWidth={1180}
+                            minWidth={1080}
                             className="rounded-[12px]"
                           >
                             <div
@@ -2197,6 +2251,42 @@ export default function InventoryPage() {
                               <span className="col-span-4 truncate text-[14px] font-semibold tracking-normal text-[#111118] normal-case">
                                 {section.title}
                               </span>
+                              <span className="col-start-6 col-span-2 text-[11px] font-semibold tracking-[0.06em] text-[#8A8A8A] uppercase">
+                                In Stock
+                              </span>
+                              <span className="col-start-8 col-span-2 text-[11px] font-semibold tracking-[0.06em] text-[#8A8A8A] uppercase">
+                                Date Receiving By
+                              </span>
+                            </div>
+
+                            <div
+                              className={cn(
+                                GRID,
+                                PINNED_HEADER,
+                                "h-10 border-b border-[#00000014]",
+                                TABLE_HEADER,
+                              )}
+                            >
+                              <div className="min-w-0 whitespace-nowrap">
+                                Order ID
+                              </div>
+                              <div className="whitespace-nowrap">
+                                Distributor
+                              </div>
+                              <div className="whitespace-nowrap">
+                                {section.sourceLabel}
+                              </div>
+                              <div className="whitespace-nowrap">
+                                Delivery Date
+                              </div>
+                              <div className="whitespace-nowrap">Purchased</div>
+                              <div className="whitespace-nowrap">
+                                Qty Portion
+                              </div>
+                              <div className="whitespace-nowrap">Unit</div>
+                              <div className="whitespace-nowrap">Location</div>
+                              <div className="whitespace-nowrap">Limit</div>
+                              <div aria-hidden />
                             </div>
 
                             <div>
@@ -2219,23 +2309,23 @@ export default function InventoryPage() {
                                           "border-b border-[#00000014]",
                                       )}
                                     >
-                                      <span className="flex items-center justify-start text-[#8A8A8A]">
+                                      <span className="col-span-5 flex min-w-0 items-center gap-2">
                                         <ChevronDown
                                           size={14}
                                           className={cn(
-                                            "transition-transform",
+                                            "shrink-0 transition-transform",
                                             open
                                               ? "rotate-0 text-[#E25B5B]"
                                               : "-rotate-90 text-[#8A8A8A]",
                                           )}
                                         />
-                                      </span>
-                                      <span className="col-span-3 col-start-2 min-w-0 truncate text-[13px] font-semibold text-[#111118]">
-                                        {product.name}
+                                        <span className="min-w-0 truncate text-[13px] font-semibold text-[#111118]">
+                                          {product.name}
+                                        </span>
                                       </span>
                                       <span
                                         className={cn(
-                                          "col-start-7 text-left text-[13px] font-semibold whitespace-nowrap",
+                                          "text-left text-[13px] font-semibold whitespace-nowrap",
                                           total <= 0
                                             ? "text-[#E25B5B]"
                                             : "text-[#111118]",
@@ -2247,43 +2337,8 @@ export default function InventoryPage() {
 
                                     {open ? (
                                       <div className="contents">
-                                        <div
-                                          className={cn(
-                                            GRID,
-                                            PINNED_HEADER,
-                                            "h-10 border-b border-[#00000014]",
-                                            TABLE_HEADER,
-                                          )}
-                                        >
-                                          <div className="min-w-0 whitespace-nowrap">
-                                            Order ID
-                                          </div>
-                                          <div aria-hidden />
-                                          <div className="whitespace-nowrap">
-                                            Distributor
-                                          </div>
-                                          <div className="whitespace-nowrap">
-                                            {section.sourceLabel}
-                                          </div>
-                                          <div className="whitespace-nowrap">
-                                            Delivery Date
-                                          </div>
-                                          <div className="whitespace-nowrap">
-                                            Purchased
-                                          </div>
-                                          <div className="whitespace-nowrap">
-                                            Qty Portion
-                                          </div>
-                                          <div className="whitespace-nowrap">
-                                            Unit
-                                          </div>
-                                          <div className="whitespace-nowrap">
-                                            Location
-                                          </div>
-                                          <div aria-hidden />
-                                        </div>
-
-                                        {canEditQuantity ? (
+                                        {canEditQuantity &&
+                                        product.lots.length === 0 ? (
                                           <div
                                             className={cn(
                                               GRID,
@@ -2332,7 +2387,6 @@ export default function InventoryPage() {
                                                   {lot.orderId}
                                                 </span>
                                               </span>
-                                              <span aria-hidden />
                                               <div className="min-w-0 truncate">
                                                 {lot.distributor}
                                               </div>
@@ -2362,6 +2416,9 @@ export default function InventoryPage() {
                                                     lotIndex,
                                                   )
                                                 }
+                                              />
+                                              <InventoryEditReasonPopover
+                                                reasons={lot.editReasons}
                                               />
                                               {canEditQuantity ? (
                                                 <button
@@ -2399,8 +2456,7 @@ export default function InventoryPage() {
                                             >
                                               -
                                             </span>
-                                            <span aria-hidden />
-                                            <div className="col-span-8">
+                                            <div className="col-span-9">
                                               Inventory Empty
                                             </div>
                                           </div>
@@ -2451,6 +2507,11 @@ export default function InventoryPage() {
         onReasonChange={setLotEditReason}
         onClose={closeLotEditModal}
         onConfirm={() => void confirmLotEdit()}
+        onRemove={
+          lotEditTarget?.mode === "edit"
+            ? () => void removeLotFromInventory()
+            : undefined
+        }
         confirming={savingLotEdit || removingLot}
       />
 
