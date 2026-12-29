@@ -2,7 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 
 import { DATE_CHIP_WIDTH } from "@/components/shared/DeliveryDateChip";
 import {
-  earliestCurrentChipId,
+  customerDeliveryChips,
+  customerDeliveryDateId,
+  earliestCarouselChipId,
+  shiftCustomerDeliveryDateId,
   shiftDateId,
   weekChips,
   weeksBetween,
@@ -23,23 +26,50 @@ function nextStart(start: string, activeDateId: string, capacity: number) {
   return centeredStart(activeDateId, capacity);
 }
 
+function centeredDeliveryStart(
+  activeDateId: string,
+  capacity: number,
+  weekdays: Set<number>,
+) {
+  return shiftCustomerDeliveryDateId(
+    customerDeliveryDateId(activeDateId, weekdays),
+    -Math.floor((capacity - 1) / 2),
+    weekdays,
+  );
+}
+
+function nextDeliveryStart(
+  start: string,
+  activeDateId: string,
+  capacity: number,
+  weekdays: Set<number>,
+) {
+  const visible = customerDeliveryChips(start, capacity, new Map(), weekdays).map(
+    (chip) => chip.id,
+  );
+  if (visible.includes(activeDateId)) return start;
+  return centeredDeliveryStart(activeDateId, capacity, weekdays);
+}
+
 /**
  * Weekly date chips that fill the row they render in, up to the nav buttons.
- * By default dates before today are left out and the row fills forward from the
- * current week. Pass `allowPast` to keep past weeks reachable (Customer Orders).
+ * Chips may go back 3 weeks from the current week; older dates are left out.
  * Attach `chipRowRef` to the chip scroll container. The window holds still while the
  * active week is visible, slides one week when it steps past an edge, and recenters on jumps.
+ * Pass `weekdays` with more than one day to show each customer delivery date.
  */
 export function useWeekChipWindow(
   activeDateId: string,
   counts: ReadonlyMap<string, number>,
-  options?: { allowPast?: boolean },
+  weekdays?: Set<number>,
 ) {
-  const allowPast = options?.allowPast === true;
+  const multiDay = Boolean(weekdays && weekdays.size > 1);
   const [row, setRow] = useState<HTMLElement | null>(null);
   const [capacity, setCapacity] = useState(INITIAL_CAPACITY);
   const [range, setRange] = useState(() => ({
-    start: centeredStart(activeDateId, INITIAL_CAPACITY),
+    start: multiDay
+      ? centeredDeliveryStart(activeDateId, INITIAL_CAPACITY, weekdays!)
+      : centeredStart(activeDateId, INITIAL_CAPACITY),
     capacity: INITIAL_CAPACITY,
   }));
 
@@ -59,9 +89,12 @@ export function useWeekChipWindow(
     return () => observer.disconnect();
   }, [row]);
 
-  const floor = allowPast ? null : earliestCurrentChipId(activeDateId);
-  const unclamped =
-    range.capacity === capacity
+  const floor = earliestCarouselChipId(activeDateId);
+  const unclamped = multiDay
+    ? range.capacity === capacity
+      ? nextDeliveryStart(range.start, activeDateId, capacity, weekdays!)
+      : centeredDeliveryStart(activeDateId, capacity, weekdays!)
+    : range.capacity === capacity
       ? nextStart(range.start, activeDateId, capacity)
       : centeredStart(activeDateId, capacity);
   const start =
@@ -71,8 +104,11 @@ export function useWeekChipWindow(
   }
 
   const chips = useMemo(
-    () => weekChips(start, capacity, counts),
-    [start, capacity, counts],
+    () =>
+      multiDay
+        ? customerDeliveryChips(start, capacity, counts, weekdays)
+        : weekChips(start, capacity, counts),
+    [capacity, counts, multiDay, start, weekdays],
   );
 
   return { chipRowRef: setRow, chips };

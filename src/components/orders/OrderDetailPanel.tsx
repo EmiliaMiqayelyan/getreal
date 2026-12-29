@@ -3,8 +3,15 @@ import { X } from "lucide-react";
 
 import { AppLoader } from "@/components/ui/AppLoader";
 import { IdPill } from "@/components/ui/Badge";
+import { UnavailableOrderItems } from "@/components/orders/UnavailableOrderItems";
+import { useIsMdUp } from "@/hooks/useMediaQuery";
 import { cn } from "@/utils/cn";
-import { currency, display, type OrderDetail } from "@/utils/orderDetail";
+import {
+  currency,
+  display,
+  formatTemperature,
+  type OrderDetail,
+} from "@/utils/orderDetail";
 
 const DETAIL_LABEL =
   "text-[11px] font-medium tracking-[0.04em] text-[#9AA0A6] uppercase";
@@ -22,6 +29,7 @@ export function OrderDetailPanel({
   itemsLoading?: boolean;
   onClose: () => void;
 }) {
+  const mdUp = useIsMdUp();
   const panelRef = useRef<HTMLElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -40,9 +48,14 @@ export function OrderDetailPanel({
   return (
     <aside
       ref={panelRef}
-      className="absolute top-[52px] right-0 bottom-0 z-40 flex w-full max-w-[560px] flex-col border-l border-[#ECECEC] bg-white shadow-[-8px_0_24px_rgba(0,0,0,0.06)]"
+      className={cn(
+        "z-40 flex flex-col bg-white",
+        mdUp
+          ? "absolute top-[52px] right-0 bottom-0 w-full max-w-[640px] border-l border-[#ECECEC] shadow-[-8px_0_24px_rgba(0,0,0,0.06)]"
+          : "fixed inset-0 max-w-none border-0 shadow-[0_0_0_100vmax_rgba(0,0,0,0.35)]",
+      )}
     >
-      <div className="flex items-start justify-between gap-4 border-b border-[#ECECEC] px-6 pt-4 pb-4">
+      <div className="flex items-start justify-between gap-4 border-b border-[#ECECEC] px-4 pt-4 pb-4 sm:px-6">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex h-5 w-max shrink-0 items-center rounded-[6px] bg-[#F3F4F6] px-1.5 font-mono text-[11px] font-medium leading-none whitespace-nowrap text-[#99A1AF]">
@@ -67,7 +80,7 @@ export function OrderDetailPanel({
         </button>
       </div>
 
-      <div className="flex-1 overflow-auto px-6 pt-5 pb-6">
+      <div className="flex-1 overflow-auto px-4 pt-5 pb-6 sm:px-6">
         <h3 className="mb-3 text-[15px] font-semibold text-[#111118]">
           Requested Items
         </h3>
@@ -75,7 +88,7 @@ export function OrderDetailPanel({
           <div
             className={cn(
               DETAIL_COLUMNS,
-              "border-b border-[#E6E6E8] bg-[#F7F7F8] py-2.5 text-[11px] font-medium tracking-[0.04em] text-[#9AA0A6] uppercase",
+              "hidden border-b border-[#E6E6E8] bg-[#F7F7F8] py-2.5 text-[11px] font-medium tracking-[0.04em] text-[#9AA0A6] uppercase sm:grid",
             )}
           >
             <div>Item</div>
@@ -92,29 +105,59 @@ export function OrderDetailPanel({
           ) : (
           order.items.map((item, itemIndex) => {
             const label = item.name;
+            const sourceLabel = item.sourceName.trim();
+            const lineTotal = currency(item.qty * item.unitPrice);
             return (
-              <div
-                key={`${order.id}-${itemIndex}`}
-                className={cn(
-                  DETAIL_COLUMNS,
-                  "border-b border-[#E6E6E8] bg-white py-3 text-[13px] text-[#111118]",
-                )}
-              >
-                <div className="min-w-0 break-words">{label}</div>
-                <div>{item.qty}</div>
-                <div className="whitespace-nowrap">
-                  <span>{currency(item.unitPrice)}</span>
-                  {item.unit ? (
-                    <span className="text-[#9AA0A6]"> / {item.unit}</span>
+              <div key={`${order.id}-${itemIndex}`}>
+                <div className="space-y-1 border-b border-[#E6E6E8] bg-white px-4 py-3 text-[13px] text-[#111118] sm:hidden">
+                  <div className="font-medium break-words">{label}</div>
+                  {sourceLabel ? (
+                    <div className="text-[12px] text-[#8A8A8A]">{sourceLabel}</div>
                   ) : null}
+                  <div className="flex flex-wrap gap-x-3 text-[12px] text-[#6D6F7B]">
+                    <span>Qty {item.qty}</span>
+                    <span>
+                      {currency(item.unitPrice)}
+                      {item.unit ? ` / ${item.unit}` : ""}
+                    </span>
+                    <span className="font-semibold text-[#111118]">
+                      {lineTotal}
+                    </span>
+                  </div>
                 </div>
-                <div className="text-right font-bold">
-                  {currency(item.qty * item.unitPrice)}
+                <div
+                  className={cn(
+                    DETAIL_COLUMNS,
+                    "hidden border-b border-[#E6E6E8] bg-white py-3 text-[13px] text-[#111118] sm:grid",
+                  )}
+                >
+                  <div className="min-w-0">
+                    <div className="break-words">{label}</div>
+                    {sourceLabel ? (
+                      <div className="mt-0.5 break-words text-[12px] text-[#8A8A8A]">
+                        {sourceLabel}
+                      </div>
+                    ) : null}
+                  </div>
+                  <div>{item.qty}</div>
+                  <div className="whitespace-nowrap">
+                    <span>{currency(item.unitPrice)}</span>
+                    {item.unit ? (
+                      <span className="text-[#9AA0A6]"> / {item.unit}</span>
+                    ) : null}
+                  </div>
+                  <div className="text-right font-bold">{lineTotal}</div>
                 </div>
               </div>
             );
           })
           )}
+          {order.bottleCreditApplied ? (
+            <div className="flex items-center justify-between border-b border-[#E6E6E8] bg-white px-4 py-3 text-[13px] text-[#111118]">
+              <span>Bottle credit</span>
+              <span>-{currency(order.bottleCreditApplied)}</span>
+            </div>
+          ) : null}
           <div className="flex items-center justify-between bg-white px-4 py-3 text-[#111118]">
             <span className="text-[13px] font-medium">Order Total</span>
             <span className="text-[15px] font-bold tracking-tight">
@@ -122,6 +165,11 @@ export function OrderDetailPanel({
             </span>
           </div>
         </div>
+
+        <UnavailableOrderItems
+          className="mt-6"
+          items={order.unavailableItems}
+        />
 
         <h3 className="mt-6 mb-3 text-[15px] font-semibold text-[#111118]">
           Packing Information
@@ -143,6 +191,14 @@ export function OrderDetailPanel({
             </div>
           </div>
         </div>
+        {order.packingNotes?.trim() ? (
+          <div className="mt-4">
+            <div className={DETAIL_LABEL}>Notes</div>
+            <p className="mt-1.5 text-[14px] leading-snug whitespace-pre-wrap text-[#111118]">
+              {order.packingNotes.trim()}
+            </p>
+          </div>
+        ) : null}
 
         <h3 className="mt-6 mb-3 text-[15px] font-semibold text-[#111118]">
           Delivery Information
@@ -150,6 +206,20 @@ export function OrderDetailPanel({
         <div className="mb-4 inline-flex rounded-[8px] bg-[#FFF1EB] px-2.5 py-1 text-[12px] font-medium text-[#F57850]">
           {display(order.deliveryDate)}
         </div>
+        {order.temperature !== undefined ? (
+          <div className="mb-4">
+            <div className={DETAIL_LABEL}>Temperature</div>
+            <div className={DETAIL_VALUE}>
+              {formatTemperature(order.temperature)}
+            </div>
+          </div>
+        ) : null}
+        {order.returnedBottles !== undefined ? (
+          <div className="mb-4">
+            <div className={DETAIL_LABEL}>Return Bottles</div>
+            <div className={DETAIL_VALUE}>{order.returnedBottles}</div>
+          </div>
+        ) : null}
         <div className="flex flex-col gap-4">
           <div>
             <div className={DETAIL_LABEL}>Street Address</div>

@@ -23,4 +23,16 @@ export const categoriesApi = {
         (payload as ApiCategory),
     );
   },
+
+  reorder(items: Array<{ id: string; position: number }>) {
+    return apiRequest<unknown>("/categories/reorder", {
+      method: "PATCH",
+      body: JSON.stringify({
+        items: items.map((item) => ({
+          id: item.id,
+          position: Math.round(item.position),
+        })),
+      }),
+    });
+  },
 };

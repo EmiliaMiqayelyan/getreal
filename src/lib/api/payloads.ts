@@ -338,6 +338,12 @@ export function toCreateProductPayload(
     sellingPrice: dollarsToCents(product.salesPrice),
     description: product.description || undefined,
     isLive: Boolean(product.live),
+    limitOrderQuantityToAvailableInventory: Boolean(
+      product.limitOrderQuantityToInventory,
+    ),
+    limitOrderQuantityToInventory: Boolean(
+      product.limitOrderQuantityToInventory,
+    ),
     position: Math.round(product.sortOrder || 0),
   };
 }

@@ -30,7 +30,10 @@ export type {
   CreateZipCodePayload,
   CreateZipCodeResult,
   ListZipCodesParams,
+  UpdateZipCodePayload,
 } from "./zipCodes";
+export { deliveryDaysApi } from "./deliveryDays";
+export type { ApiDeliveryDay, DeliveryDayPayload } from "./deliveryDays";
 export { notificationRulesApi } from "./notifications";
 export type {
   NotificationRulePayload,

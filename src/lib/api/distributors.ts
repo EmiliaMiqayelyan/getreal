@@ -4,7 +4,13 @@ import { ApiError, apiRequest } from "./client";
 import { itemsApi } from "./items";
 import { sourcesApi } from "./sources";
 import type { ApiDistributor } from "./types";
-import { normalizeNamedList, pickNamedEntity } from "./normalize";
+import { DEFAULT_PAGE_LIMIT } from "@/constants/pagination";
+
+import {
+  normalizeNamedList,
+  normalizePaginatedList,
+  pickNamedEntity,
+} from "./normalize";
 
 import type { ApiDeliverySchedule, ApiDistributorDocument } from "./types";
 
@@ -88,6 +94,32 @@ export const distributorsApi = {
         "data",
         "results",
       ]),
+    );
+  },
+
+  listPage(
+    params: {
+      page?: number;
+      limit?: number;
+      search?: string;
+      signal?: AbortSignal;
+    } = {},
+  ) {
+    const page = params.page ?? 1;
+    const limit = params.limit ?? DEFAULT_PAGE_LIMIT;
+    const search = new URLSearchParams();
+    search.set("page", String(page));
+    search.set("limit", String(limit));
+    if (params.search) search.set("search", params.search);
+    return apiRequest<unknown>(`/distributors?${search.toString()}`, {
+      signal: params.signal,
+      preserveEnvelope: true,
+    }).then((payload) =>
+      normalizePaginatedList<ApiDistributor>(
+        payload,
+        ["distributors", "data", "results"],
+        { page, limit },
+      ),
     );
   },
 

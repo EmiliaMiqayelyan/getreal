@@ -1,4 +1,4 @@
-import { apiRequest } from "./client";
+import { ApiError, apiRequest } from "./client";
 import type { ApiInventory } from "./types";
 import { normalizeNamedList, pickNamedEntity } from "./normalize";
 
@@ -15,7 +15,11 @@ export type CreateInventoryPayload = {
   status?: InventoryStatus;
 };
 
-export type UpdateInventoryPayload = Partial<CreateInventoryPayload>;
+export type UpdateInventoryPayload = Partial<CreateInventoryPayload> & {
+  /** Relative non-zero change. Alternative to absolute `quantity`. */
+  delta?: number;
+  reason?: string;
+};
 
 export type StoreInventoryItemPayload = {
   /** Catalog item UUID. The store contract uses `itemId`, not `productId`. */
@@ -34,6 +38,32 @@ export type StoreInventoryPayload = {
 
 export type SplitInventoryPayload = {
   splits: Array<{ quantity: number; location: string }>;
+};
+
+/** PATCH /inventory/:id/adjust uses a signed delta, not the absolute quantity. */
+export type AdjustInventoryPayload = {
+  quantity: number;
+  previousQuantity: number;
+  reason: string;
+};
+
+export type ManualInventoryAdjustPayload = {
+  itemId?: string;
+  productId?: string;
+  delta?: number;
+  operation?: "add" | "subtract";
+  quantity?: number;
+  location?: string;
+  expirationDate?: string;
+  status?: InventoryStatus;
+  reason?: string;
+};
+
+export type ManualInventoryAdjustResult = {
+  itemId?: string;
+  delta?: number;
+  records?: ApiInventory[];
+  reason?: string | null;
 };
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -410,6 +440,46 @@ export const inventoryApi = {
 
   update(id: string, body: UpdateInventoryPayload) {
     return writeInventory("PATCH", `/inventory/${id}`, body);
+  },
+
+  adjust(id: string, body: { delta: number; reason: string }) {
+    return apiRequest<unknown>(`/inventory/${id}/adjust`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }).then((payload) => unwrapInventory(payload));
+  },
+
+  /** POST /inventory/adjust — add or subtract by catalog item, recording the reason. */
+  adjustByItem(body: ManualInventoryAdjustPayload) {
+    return apiRequest<ManualInventoryAdjustResult>("/inventory/adjust", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  },
+
+  /**
+   * Set a lot to an absolute quantity through the manual adjust endpoint.
+   * Falls back to PATCH /inventory/:id with quantity + reason.
+   */
+  async setQuantity(id: string, body: AdjustInventoryPayload) {
+    const quantity = Math.max(0, Math.round(body.quantity));
+    const previousQuantity = Math.max(0, Math.round(body.previousQuantity));
+    const delta = quantity - previousQuantity;
+    if (delta === 0) return;
+    try {
+      return await this.adjust(id, { delta, reason: body.reason });
+    } catch (error) {
+      if (
+        error instanceof ApiError &&
+        (error.status === 404 || error.status === 405)
+      ) {
+        return writeInventory("PATCH", `/inventory/${id}`, {
+          quantity,
+          reason: body.reason,
+        });
+      }
+      throw error;
+    }
   },
 
   remove(id: string) {

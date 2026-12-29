@@ -38,9 +38,9 @@ import { useRolesUsers } from "@/context/RolesUsersContext";
 import { useApiFeedback } from "@/hooks/useApiFeedback";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useFloatingMenu } from "@/hooks/useFloatingMenu";
-import { useLazyWindow } from "@/hooks/useLazyWindow";
+import { usePagedList } from "@/hooks/usePagedList";
 import { useWeekChipWindow } from "@/hooks/useWeekChipWindow";
-import { InfiniteScrollSentinel } from "@/components/ui/InfiniteScrollSentinel";
+import { PaginationBar } from "@/components/ui/PaginationBar";
 import {
   collectPaginated,
   inventoryApi,
@@ -68,7 +68,7 @@ import {
   formatExpectedDelivery,
   parseDeliveryDateId,
   deliveryWeekId,
-  earliestCurrentChipId,
+  earliestCarouselChipId,
   shiftCurrentWeekId,
   toDeliveryDateId,
   upcomingWednesday,
@@ -1654,7 +1654,7 @@ export default function DistributorDeliveriesPage() {
     search,
   ]);
 
-  const listWindow = useLazyWindow(
+  const listWindow = usePagedList(
     filtered,
     `${search}|${activeTab}|${activeDateId}|${productFilter}|${distributorFilter}`,
   );
@@ -1950,7 +1950,7 @@ export default function DistributorDeliveriesPage() {
           <div className={cn("relative z-30 shrink-0", DATE_NAV_GROUP)}>
             <DateNavButton
               aria-label="Previous dates"
-              disabled={chipCenter <= earliestCurrentChipId(chipCenter)}
+              disabled={chipCenter <= earliestCarouselChipId(chipCenter)}
               onClick={() => shiftChipWindow(-1)}
             >
               <ChevronLeft size={14} />
@@ -1970,7 +1970,7 @@ export default function DistributorDeliveriesPage() {
             </DateNavButton>
             {calendarOpen ? (
               <DeliveryDateCalendar
-                disablePast
+                minDateId={earliestCarouselChipId(chipCenter)}
                 dateCounts={dateCounts}
                 deliveryWeekdays={WEDNESDAY_WEEKDAYS}
                 selectedDateId={chipCenter}
@@ -2177,10 +2177,12 @@ export default function DistributorDeliveriesPage() {
             ) : null}
           </div>
         </ScrollTable>
-        <InfiniteScrollSentinel
-          hasMore={listWindow.hasMore}
-          loadedCount={listWindow.loadedCount}
-          onLoadMore={listWindow.loadMore}
+        <PaginationBar
+          page={listWindow.page}
+          total={listWindow.total}
+          pageSize={listWindow.pageSize}
+          onPageChange={listWindow.setPage}
+          onPageSizeChange={listWindow.setPageSize}
         />
         </>
         )}

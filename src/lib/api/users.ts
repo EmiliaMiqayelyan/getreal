@@ -57,6 +57,13 @@ export type UpdateUserPayload = {
   city?: string;
   state?: string;
   zipCode?: string;
+  secondAddress?: string | null;
+  secondAptUnit?: string | null;
+  secondCity?: string | null;
+  secondState?: string | null;
+  secondZipCode?: string | null;
+  deliveryDayOverride?: string | null;
+  secondDeliveryDayOverride?: string | null;
   heardFrom?: string;
   role?: string;
   roleId?: string;

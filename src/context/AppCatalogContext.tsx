@@ -36,6 +36,7 @@ import {
   syncDistributorsForSources,
 } from "@/utils/distributorSync";
 import { nextDistributorId } from "@/utils/distributors";
+import { readStoredLimitOrderQuantityToInventory } from "@/utils/inventoryOrderLimit";
 import { apiId, isUuid } from "@/utils/entityIds";
 import {
   attachSourceIds,
@@ -120,7 +121,12 @@ function bootstrapCatalog() {
   const products = attachSourceIds(
     attachDistributorIds(PRODUCTS_FOR_SALE, distributors),
     sources,
-  );
+  ).map((product) => ({
+    ...product,
+    limitOrderQuantityToInventory:
+      readStoredLimitOrderQuantityToInventory(product.id, product.recordId) ??
+      product.limitOrderQuantityToInventory,
+  }));
   return { distributors, items, sources, products };
 }
 
@@ -369,6 +375,7 @@ export function AppCatalogProvider({ children }: { children: ReactNode }) {
     (
       updater: ApiCategory[] | ((current: ApiCategory[]) => ApiCategory[]),
     ) => {
+      noteLocalEdit();
       setCategoriesState((current) =>
         typeof updater === "function" ? updater(current) : updater,
       );

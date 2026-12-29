@@ -27,9 +27,9 @@ import { useRolesUsers } from "@/context/RolesUsersContext";
 import { useApiFeedback } from "@/hooks/useApiFeedback";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useFloatingMenu } from "@/hooks/useFloatingMenu";
-import { useLazyWindow } from "@/hooks/useLazyWindow";
+import { usePagedList } from "@/hooks/usePagedList";
 import { useWeekChipWindow } from "@/hooks/useWeekChipWindow";
-import { InfiniteScrollSentinel } from "@/components/ui/InfiniteScrollSentinel";
+import { PaginationBar } from "@/components/ui/PaginationBar";
 import { PINNED_HEADER } from "@/constants/table";
 import {
   createPackerManagerOrders,
@@ -62,11 +62,12 @@ import {
 import {
   deliveryDateIdFromValue,
   formatTodayLabel,
-  earliestCurrentChipId,
+  earliestCarouselChipId,
   parseDeliveryDateId,
-  shiftCurrentWeekId,
+  shiftCustomerDeliveryDateId,
   toDeliveryDateId,
-  upcomingWednesday,
+  upcomingCustomerDeliveryDate,
+  CUSTOMER_DELIVERY_WEEKDAYS,
 } from "@/utils/deliveryCalendar";
 import { displayOperationalTimestamp } from "@/utils/packingTime";
 
@@ -270,6 +271,7 @@ function detailFromRow(order: PackerManagerOrder): OrderDetail {
       ? formatDeliveryBadge(order.deliveryDateId)
       : "",
     items: [],
+    unavailableItems: [],
     total: 0,
     address: "",
     apt: "",
@@ -318,7 +320,7 @@ export default function PackerManagerPage() {
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState("");
   const [activeDateId, setActiveDateId] = useState(() =>
-    toDeliveryDateId(upcomingWednesday()),
+    toDeliveryDateId(upcomingCustomerDeliveryDate()),
   );
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [assignMenu, setAssignMenu] = useState<{
@@ -347,6 +349,7 @@ export default function PackerManagerPage() {
   const { chipRowRef, chips: deliveryChips } = useWeekChipWindow(
     activeDateId,
     deliveryCounts,
+    CUSTOMER_DELIVERY_WEEKDAYS,
   );
 
   useEffect(() => {
@@ -462,7 +465,8 @@ export default function PackerManagerPage() {
     const packerName =
       packersWithWorkload.find((packer) => packer.id === selectedOrder.packerId)
         ?.name ?? selectedOrder.packerName;
-    const handoffCoolers = packingByCode[selectedOrder.code]?.coolerIds ?? [];
+    const handoff = packingByCode[selectedOrder.code];
+    const handoffCoolers = handoff?.coolerIds ?? [];
     return {
       ...base,
       ...fetched,
@@ -474,6 +478,10 @@ export default function PackerManagerPage() {
       deliveryDate: fetched?.deliveryDate || base.deliveryDate,
       packerAssigned: packerName,
       coolerIds: handoffCoolers.length ? handoffCoolers : fetched?.coolerIds,
+      packingNotes:
+        fetched?.packingNotes?.trim() ||
+        handoff?.packingNotes?.trim() ||
+        base.packingNotes,
     };
   }, [fetchedDetail, packersWithWorkload, packingByCode, selectedOrder]);
 
@@ -505,10 +513,10 @@ export default function PackerManagerPage() {
     return next;
   }, [liveCatalog, search, sortBy, activeDateId]);
 
-  const listWindow = useLazyWindow(rows, `${search}|${sortBy}|${activeDateId}`);
+  const listWindow = usePagedList(rows, `${search}|${sortBy}|${activeDateId}`);
 
   function cycleChip(delta: number) {
-    setActiveDateId((current) => shiftCurrentWeekId(current, delta));
+    setActiveDateId((current) => shiftCustomerDeliveryDateId(current, delta));
   }
 
   async function handleAssign(
@@ -643,7 +651,7 @@ export default function PackerManagerPage() {
           <div className={cn("relative z-30 shrink-0", DATE_NAV_GROUP)}>
             <DateNavButton
               aria-label="Previous dates"
-              disabled={activeDateId <= earliestCurrentChipId(activeDateId)}
+              disabled={activeDateId <= earliestCarouselChipId(activeDateId)}
               onClick={() => cycleChip(-1)}
             >
               <ChevronLeft size={14} />
@@ -664,7 +672,8 @@ export default function PackerManagerPage() {
 
             {calendarOpen ? (
               <DeliveryDateCalendar
-                disablePast
+                deliveryWeekdays={CUSTOMER_DELIVERY_WEEKDAYS}
+                minDateId={earliestCarouselChipId(activeDateId)}
                 dateCounts={deliveryCounts}
                 selectedDateId={activeDateId}
                 initialMonth={parseDeliveryDateId(activeDateId) ?? new Date()}
@@ -805,12 +814,14 @@ export default function PackerManagerPage() {
               </div>
             );
             })}
-          <InfiniteScrollSentinel
-            hasMore={listWindow.hasMore}
-            loadedCount={listWindow.loadedCount}
-            onLoadMore={listWindow.loadMore}
-          />
         </ScrollTable>
+        <PaginationBar
+          page={listWindow.page}
+          total={listWindow.total}
+          pageSize={listWindow.pageSize}
+          onPageChange={listWindow.setPage}
+          onPageSizeChange={listWindow.setPageSize}
+        />
 
         {!rows.length ? (
           <div className="mt-4 rounded-[10px] border border-[#00000014] bg-white px-6 py-12 text-center text-[14px] text-[#8A8A8A]">

@@ -15,6 +15,12 @@ export type RolePermissionGroup = {
 /** Full Roles Responsibilities matrix for Role Management + per-user checkboxes. */
 export const ROLE_PERMISSION_GROUPS: RolePermissionGroup[] = [
   {
+    label: "Dashboard",
+    accessKey: "sidebarDashboard",
+    accessLabel: "Access Dashboard page",
+    actions: [],
+  },
+  {
     label: "Distributors",
     accessKey: "accessDistributors",
     accessLabel: "Access Distributors page",
@@ -83,6 +89,10 @@ export const ROLE_PERMISSION_GROUPS: RolePermissionGroup[] = [
     actions: [
       { key: "inventoryStockItems", label: "Can Stock Items" },
       { key: "inventoryChangeLocation", label: "Can Change Item Location" },
+      {
+        key: "inventoryEditQuantity",
+        label: "Can manually add, remove, and edit on-hand quantity",
+      },
     ],
   },
   {
@@ -91,6 +101,7 @@ export const ROLE_PERMISSION_GROUPS: RolePermissionGroup[] = [
     accessLabel: "Access Customers page",
     actions: [
       { key: "customersViewDetails", label: "Can View Customer Details" },
+      { key: "customersEdit", label: "Can Edit" },
     ],
   },
   {
@@ -199,9 +210,11 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissions = {
   accessInventory: false,
   inventoryStockItems: false,
   inventoryChangeLocation: false,
+  inventoryEditQuantity: false,
 
   accessCustomers: false,
   customersViewDetails: false,
+  customersEdit: false,
 
   accessCustomerOrders: false,
   customerOrdersViewDetails: false,
@@ -309,9 +322,11 @@ export const API_PERMISSION_FOR: Record<keyof RolePermissions, string> = {
   accessInventory: "read:inventory",
   inventoryStockItems: "manage:inventory",
   inventoryChangeLocation: "manage:inventory",
+  inventoryEditQuantity: "manage:inventory",
 
   accessCustomers: "read:users",
   customersViewDetails: "read:users",
+  customersEdit: "manage:users",
 
   accessCustomerOrders: "read:orders",
   customerOrdersViewDetails: "read:orders",

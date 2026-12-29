@@ -17,6 +17,15 @@ export type ApiProduct = {
   sellingPrice?: number;
   finalMargin?: string | null;
   isLive?: boolean;
+  /** When true, order quantity is capped at currently available inventory. */
+  limitOrderQuantityToAvailableInventory?: boolean;
+  limit_order_quantity_to_available_inventory?: boolean;
+  /** Older admin alias for limitOrderQuantityToAvailableInventory. */
+  limitOrderQuantityToInventory?: boolean;
+  /** Snake-case alias some product payloads use for limitOrderQuantityToInventory. */
+  limit_order_quantity_to_inventory?: boolean;
+  /** Units still available to order after open customer orders. */
+  availableQuantity?: number;
   position?: number;
   /** Legacy fields from older collection */
   name?: string;
@@ -190,6 +199,23 @@ export type ApiInventory = {
   status?: string | null;
   createdAt?: string;
   updatedAt?: string;
+  /** Quantity-edit history, when GET /inventory includes it. */
+  editReasons?: Array<{
+    at?: string;
+    createdAt?: string;
+    by?: string;
+    userName?: string;
+    reason?: string;
+    purpose?: string;
+  }>;
+  adjustments?: Array<{
+    at?: string;
+    createdAt?: string;
+    by?: string;
+    userName?: string;
+    reason?: string;
+    purpose?: string;
+  }>;
 };
 
 /** One fridge that still has this order line in stock. FIFO by expiration. */
@@ -209,6 +235,19 @@ export type ApiItemPick = {
   inventoryRecordId: string;
   location?: string;
   quantity: number;
+};
+
+export type ApiUnavailableOrderItem = {
+  productId?: string;
+  name?: string;
+  itemName?: string;
+  quantity?: number;
+  requestedQuantity?: number;
+  reason?: string;
+  unit?: string;
+  /** Unit price in integer cents. */
+  price?: number;
+  unitPrice?: number;
 };
 
 export type ApiOrderItem = {
@@ -239,6 +278,9 @@ export type ApiOrderItem = {
    */
   inventoryRecordId?: string | null;
   packed?: boolean;
+  /** Units already taken for this line, including a partial save. */
+  packedQuantity?: number | null;
+  packed_quantity?: number | null;
   /** Fridges with stock, earliest expiration first. */
   availableLocations?: ApiAvailableLocation[] | null;
   /** Units still available across every fridge. */
@@ -280,6 +322,9 @@ export type ApiOrder = {
   /** Distributor shipment day. Prefer this over `deliveryDate` for Delivery Date. */
   distributorDeliveryDate?: string | null;
   items?: ApiOrderItem[];
+  /** Excluded at checkout; not packed or charged. */
+  unavailableItems?: ApiUnavailableOrderItem[];
+  unavailable_items?: ApiUnavailableOrderItem[];
   /** Order total in integer cents. */
   totalPrice?: number;
   paymentStatus?: string;
@@ -294,17 +339,44 @@ export type ApiOrder = {
     packerCode?: string | null;
   } | null;
   coolerId?: string | null;
+  /** Public cooler code assigned to the whole order, e.g. CLR-A02. */
+  coolerCode?: string | null;
   /** Live orders include the assigned cooler records, not only `coolerId`. */
   cooler?: ApiOrderCooler | null;
   coolers?: Array<ApiOrderCooler | string> | null;
   packingStartedAt?: string | null;
   coolerReadyAt?: string | null;
   loadedAt?: string | null;
+  packingNotes?: string | null;
+  packing_notes?: string | null;
+  packingDraft?: {
+    items?: Array<{
+      productId?: string;
+      picks?: Array<{ inventoryRecordId?: string; quantity?: number }>;
+    }>;
+  } | null;
+  packing_draft?: {
+    items?: Array<{
+      productId?: string;
+      picks?: Array<{ inventoryRecordId?: string; quantity?: number }>;
+    }>;
+  } | null;
   /** On Route timestamp. `loadedAt` is the older field and may stay null. */
   onRouteAt?: string | null;
   deliveredAt?: string | null;
+  /** Cooler temperature recorded when the order is marked delivered. */
+  temperature?: number | null;
   coolerPickedUpAt?: string | null;
   returnedAt?: string | null;
+  /** Milk bottles recorded when the order moved to cooler pickup. */
+  returnedBottles?: number | null;
+  returned_bottles?: number | null;
+  /** Credit granted from this order's returned bottles, in cents. */
+  bottleCreditGrantedCents?: number | null;
+  bottle_credit_granted_cents?: number | null;
+  /** Bottle credit applied as a discount on this order, in cents. */
+  bottleCreditAppliedCents?: number | null;
+  bottle_credit_applied_cents?: number | null;
   cancelledAt?: string | null;
   archivedAt?: string | null;
   receivedAt?: string | null;
@@ -346,8 +418,21 @@ export type ApiUser = {
   city?: string | null;
   state?: string | null;
   zipCode?: string | null;
+  secondAddress?: string | null;
+  secondAptUnit?: string | null;
+  secondCity?: string | null;
+  secondState?: string | null;
+  secondZipCode?: string | null;
+  deliveryDay?: string | null;
+  secondDeliveryDay?: string | null;
+  deliveryDayOverride?: string | null;
+  secondDeliveryDayOverride?: string | null;
+  nextDeliveryDate?: string | null;
   heardFrom?: string | null;
   isSubscribed?: boolean;
+  /** Unused milk-bottle return credit, in cents. */
+  bottleCreditCents?: number | null;
+  bottle_credit_cents?: number | null;
   /** Order count from the customers list. */
   orderCount?: number | null;
   /** Lifetime spend in cents. */
@@ -421,7 +506,20 @@ export type ApiNotificationRule = {
   /** ISO datetime when the one-time broadcast should send. */
   scheduledFor?: string | null;
   isSent?: boolean;
+  /** ISO datetime of the most recent send. Live API field: `lastSentAt`. */
+  lastSentAt?: string | null;
+  last_sent_at?: string | null;
+  sentAt?: string | null;
+  sent_at?: string | null;
   scheduledNotificationId?: string | null;
+  appDialogVisible?: boolean | string | null;
+  app_dialog_visible?: boolean | string | null;
+  appDialogHeadline?: string | null;
+  app_dialog_headline?: string | null;
+  appDialogBody?: string | null;
+  app_dialog_body?: string | null;
+  appDialogCoverUrl?: string | null;
+  app_dialog_cover_url?: string | null;
   createdAt?: string;
   updatedAt?: string;
 };

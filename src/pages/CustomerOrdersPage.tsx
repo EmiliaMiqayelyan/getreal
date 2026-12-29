@@ -26,8 +26,9 @@ import { LocationHover } from "@/components/shared/LocationHover";
 import { AppLoader } from "@/components/ui/AppLoader";
 import { IdPill } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
-import { InfiniteScrollSentinel } from "@/components/ui/InfiniteScrollSentinel";
+import { PaginationBar } from "@/components/ui/PaginationBar";
 import { ScrollTable } from "@/components/ui/ScrollTable";
 import { SearchField } from "@/components/ui/SearchField";
 import { Select } from "@/components/ui/Select";
@@ -37,7 +38,7 @@ import { usePackingHandoff } from "@/context/PackingHandoffContext";
 import { useRolesUsers } from "@/context/RolesUsersContext";
 import { useApiFeedback } from "@/hooks/useApiFeedback";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
-import { useLazyWindow } from "@/hooks/useLazyWindow";
+import { usePagedList } from "@/hooks/usePagedList";
 import { useWeekChipWindow } from "@/hooks/useWeekChipWindow";
 import {
   collectPaginated,
@@ -54,26 +55,29 @@ import { cn } from "@/utils/cn";
 import { downloadCsvFile, exportFilename } from "@/utils/csvExport";
 import {
   deliveryDateIdFromValue,
-  isWednesdayDateId,
   parseApiDate,
+  customerDeliveryDateId,
+  isCustomerDeliveryDateId,
+  shiftCustomerDeliveryDateId,
+  upcomingCustomerDeliveryDate,
+  CUSTOMER_DELIVERY_WEEKDAYS,
   parseDeliveryDateId,
-  deliveryWeekId,
-  shiftDateId,
+  earliestCarouselChipId,
   toDeliveryDateId,
-  upcomingWednesday,
-  WEDNESDAY_WEEKDAYS,
 } from "@/utils/deliveryCalendar";
 import {
   currency,
   display,
   formatOrderStamp,
+  formatTemperature,
+  orderAmountDueDollars,
   orderDetailFromApi,
   orderLineItems,
-  orderTotalDollars,
   readOrderCustomer,
   readString,
   type OrderDetailItem,
 } from "@/utils/orderDetail";
+import type { UnavailableOrderItem } from "@/types/unavailableProduct";
 
 const ORANGE = "#F57850";
 
@@ -109,8 +113,16 @@ type CustomerOrderRow = {
   status?: string;
   total: number;
   items: OrderDetailItem[];
+  unavailableItems: UnavailableOrderItem[];
   packerAssigned?: string;
   coolerIds?: string[];
+  packingNotes?: string;
+  /** Cooler temperature recorded at delivery, in °F. */
+  temperature?: number;
+  /** Milk bottles recorded at cooler pickup. */
+  returnedBottles?: number;
+  /** Bottle credit applied as a discount, in dollars. */
+  bottleCreditApplied?: number;
   steps: TimelineStep[];
 };
 
@@ -171,15 +183,9 @@ function stepHeader(stepKey: TimelineStepKey) {
   return STEPS_META.find((step) => step.key === stepKey)?.header ?? stepKey;
 }
 
-function statusNeighbors(stepKey: TimelineStepKey) {
-  const index = STEPS_META.findIndex((step) => step.key === stepKey);
-  return {
-    previous: index > 0 ? STEPS_META[index - 1] : null,
-    next:
-      index >= 0 && index < STEPS_META.length - 1
-        ? STEPS_META[index + 1]
-        : null,
-  };
+/** Compact labels used on the Change Status popup buttons. */
+function statusMenuLabel(stepKey: TimelineStepKey) {
+  return stepKey === "coolerPickup" ? "Pickup" : stepHeader(stepKey);
 }
 
 function orderProgressIndex(steps: { done: boolean }[], status?: string) {
@@ -235,6 +241,9 @@ function applyPackingHandoff(
   return {
     ...order,
     coolerIds: packing.coolerIds.length ? packing.coolerIds : order.coolerIds,
+    packingNotes: packing.packingNotes?.trim()
+      ? packing.packingNotes
+      : order.packingNotes,
     packerAssigned: packing.packerName || order.packerAssigned,
     steps,
   };
@@ -269,7 +278,7 @@ function mapApiOrderToActive(
     ...detail,
     recordId: orderRecordId(order),
     itemCount: order.items?.length ?? 0,
-    deliveryDateId: deliveryWeekId(
+    deliveryDateId: customerDeliveryDateId(
       deliveryDateIdFromValue(order.deliveryDate),
     ),
     deliveryLabel: detail.deliveryDate,
@@ -388,6 +397,8 @@ function applySavedOrder(
   apiStatus: OrderStatus,
   doneCount: number,
   stamp?: string,
+  temperature?: number,
+  returnedBottles?: number,
 ): CustomerOrderRow {
   const requestedCount = ORDER_STATUS_DONE_COUNT[apiStatus] ?? doneCount;
   const savedCount =
@@ -402,8 +413,16 @@ function applySavedOrder(
     saved,
     stamp,
   );
+  const recordedTemperature = temperature ?? order.temperature;
+  const recordedBottles = returnedBottles ?? order.returnedBottles;
   if (!responseLooksLikeOrder(saved) || !saved) {
-    return { ...order, status, steps };
+    return {
+      ...order,
+      status,
+      steps,
+      temperature: recordedTemperature,
+      returnedBottles: recordedBottles,
+    };
   }
   const mapped = mapApiOrderToActive(saved, order.id);
   return {
@@ -418,8 +437,17 @@ function applySavedOrder(
     packerAssigned: mapped.packerAssigned || order.packerAssigned,
     coolerIds: mapped.coolerIds?.length ? mapped.coolerIds : order.coolerIds,
     items: mapped.items.length ? mapped.items : order.items,
+    unavailableItems:
+      mapped.unavailableItems.length > 0
+        ? mapped.unavailableItems
+        : order.unavailableItems,
     itemCount: mapped.items.length ? mapped.itemCount : order.itemCount,
     total: mapped.total || order.total,
+    temperature: mapped.temperature ?? recordedTemperature,
+    returnedBottles:
+      mapped.returnedBottles ?? recordedBottles ?? order.returnedBottles,
+    bottleCreditApplied:
+      mapped.bottleCreditApplied ?? order.bottleCreditApplied,
     steps,
   };
 }
@@ -474,7 +502,7 @@ function mapApiOrderToCompleted(
     delivered: deliveredRaw ? formatOrderStamp(deliveredRaw) : "",
     deliveredAt: parseApiDate(deliveredRaw)?.getTime(),
     items: order.items?.length ?? 0,
-    total: orderTotalDollars(order, lines),
+    total: orderAmountDueDollars(order, lines),
     day: grouped.day,
     week: grouped.week,
     finished: isCompletedOrderStatus(order.status),
@@ -693,6 +721,11 @@ function HoverCard({
         <div className="mt-2 text-[12px]">
           <CoolerIds order={order} />
         </div>
+        {order.returnedBottles !== undefined ? (
+          <div className="mt-2 text-[12px] text-[#111118]">
+            Return Bottles {order.returnedBottles}
+          </div>
+        ) : null}
       </div>
     );
   }
@@ -716,6 +749,11 @@ function HoverCard({
             {step.person[0]}
           </span>
           {step.person}
+        </div>
+      ) : null}
+      {step.key === "delivered" && order.temperature !== undefined ? (
+        <div className="mt-2 text-[12px] text-[#111118]">
+          Temperature {formatTemperature(order.temperature)}
         </div>
       ) : null}
       {step.key === "onRoute" ? (
@@ -851,14 +889,39 @@ const STATUS_SUMMARY: Record<
   },
 };
 
+function parseTemperatureInput(value: string) {
+  const trimmed = value.trim().replace(/°?\s*f$/i, "").trim();
+  if (!trimmed) return undefined;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function parseReturnedBottlesInput(value: string) {
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  if (!/^\d+$/.test(trimmed)) return undefined;
+  const parsed = Number(trimmed);
+  if (!Number.isInteger(parsed) || parsed < 0 || parsed > 100) return undefined;
+  return parsed;
+}
+
+const BOTTLE_CREDIT_DOLLARS = 3;
+
+function temperatureInputValue(value?: number) {
+  if (value === undefined || !Number.isFinite(value)) return "";
+  return Number.isInteger(value) ? String(value) : value.toFixed(1);
+}
+
 function StatusChangeDetails({
   stepKey,
   order,
   deliveredAt,
+  returnedBottles,
 }: {
   stepKey: TimelineStepKey;
   order: CustomerOrderRow;
   deliveredAt?: string;
+  returnedBottles?: number;
 }) {
   if (stepKey === "requested") {
     return (
@@ -888,6 +951,12 @@ function StatusChangeDetails({
               </div>
             ))
           )}
+          {order.bottleCreditApplied ? (
+            <div className="flex items-center justify-between pt-1 text-[13px] text-[#111118]">
+              <span>Bottle credit</span>
+              <span>-{currency(order.bottleCreditApplied)}</span>
+            </div>
+          ) : null}
           <div className="flex items-center justify-between border-t border-[#00000014] pt-2 text-[13px] font-bold text-[#111118]">
             <span>Order total</span>
             <span>{currency(order.total)}</span>
@@ -911,6 +980,11 @@ function StatusChangeDetails({
         <InfoField label="Cooler ID(s)">
           <CoolerIds order={order} />
         </InfoField>
+        {order.packingNotes?.trim() ? (
+          <div className="col-span-2">
+            <InfoField label="Notes">{order.packingNotes.trim()}</InfoField>
+          </div>
+        ) : null}
       </div>
     );
   }
@@ -947,6 +1021,20 @@ function StatusChangeDetails({
       <InfoField label="Cooler ID(s)">
         <CoolerIds order={order} />
       </InfoField>
+      {stepKey === "coolerPickup" &&
+      (returnedBottles ?? order.returnedBottles) !== undefined ? (
+        <>
+          <InfoField label="Return Bottles">
+            {returnedBottles ?? order.returnedBottles}
+          </InfoField>
+          <InfoField label="Bottle credit">
+            {currency(
+              (returnedBottles ?? order.returnedBottles ?? 0) *
+                BOTTLE_CREDIT_DOLLARS,
+            )}
+          </InfoField>
+        </>
+      ) : null}
     </div>
   );
 }
@@ -957,6 +1045,7 @@ function StatusChangeModal({
   stepKey,
   order,
   deliveredAt,
+  returnedBottles,
   saving,
   onClose,
   onConfirm,
@@ -966,6 +1055,7 @@ function StatusChangeModal({
   stepKey: TimelineStepKey;
   order: CustomerOrderRow | null;
   deliveredAt?: string;
+  returnedBottles?: number;
   saving: boolean;
   onClose: () => void;
   onConfirm: () => void;
@@ -1003,6 +1093,7 @@ function StatusChangeModal({
           stepKey={stepKey}
           order={order}
           deliveredAt={deliveredAt}
+          returnedBottles={returnedBottles}
         />
       ) : null}
     </Modal>
@@ -1074,11 +1165,13 @@ function StatusChoiceButton({
   label,
   enabled,
   hint,
+  tone = "primary",
   onPick,
 }: {
   label: string;
   enabled: boolean;
   hint: string | null;
+  tone?: "primary" | "secondary";
   onPick: () => void;
 }) {
   return (
@@ -1091,11 +1184,12 @@ function StatusChoiceButton({
         aria-disabled={!enabled}
         className={cn(
           "h-9 w-full truncate rounded-[8px] px-2 text-[13px] font-semibold",
-          enabled
-            ? "text-white"
-            : "cursor-not-allowed bg-[#F2F2F2] text-[#B0B0B0]",
+          tone === "secondary"
+            ? "bg-[#F2F2F2] text-[#111118]"
+            : "text-white",
+          !enabled && "cursor-not-allowed opacity-50",
         )}
-        style={enabled ? { background: ORANGE } : undefined}
+        style={tone === "primary" ? { background: ORANGE } : undefined}
         onMouseDown={(event) => {
           event.preventDefault();
           event.stopPropagation();
@@ -1336,7 +1430,7 @@ export default function CustomerOrdersPage() {
     if (!canSeeCompleted && activeTab === "Completed") setActiveTab("Orders");
   }, [activeTab, canSeeCompleted]);
   const [appliedDateId, setAppliedDateId] = useState(() =>
-    toDeliveryDateId(upcomingWednesday()),
+    toDeliveryDateId(upcomingCustomerDeliveryDate()),
   );
   const [search, setSearch] = useState("");
   // Filtering runs over every loaded order; defer it so typing stays responsive.
@@ -1364,7 +1458,17 @@ export default function CustomerOrdersPage() {
     stepKey: TimelineStepKey;
     direction: StatusDirection;
     at?: string;
+    temperature?: number;
+    returnedBottles?: number;
   } | null>(null);
+  const [statusMenuTemperature, setStatusMenuTemperature] = useState("");
+  const [statusMenuTemperatureError, setStatusMenuTemperatureError] = useState<
+    string | undefined
+  >();
+  const [statusMenuReturnedBottles, setStatusMenuReturnedBottles] =
+    useState("");
+  const [statusMenuReturnedBottlesError, setStatusMenuReturnedBottlesError] =
+    useState<string | undefined>();
   const [statusSaving, setStatusSaving] = useState(false);
 
   useEffect(() => {
@@ -1462,11 +1566,20 @@ export default function CustomerOrdersPage() {
 
   const ordersWithPacking = useMemo(
     () =>
-      apiConfigured
-        ? orders
-        : orders.map((order) =>
-            applyPackingHandoff(order, packingByCode[order.id]),
-          ),
+      orders.map((order) => {
+        const packing = packingByCode[order.id];
+        if (!packing) return order;
+        if (!apiConfigured) return applyPackingHandoff(order, packing);
+        return {
+          ...order,
+          coolerIds: packing.coolerIds.length
+            ? packing.coolerIds
+            : order.coolerIds,
+          packingNotes: packing.packingNotes?.trim()
+            ? packing.packingNotes
+            : order.packingNotes,
+        };
+      }),
     [apiConfigured, orders, packingByCode],
   );
 
@@ -1486,13 +1599,13 @@ export default function CustomerOrdersPage() {
     return counts;
   }, [deferredSearch, ordersWithPacking, statusFilter]);
   const chipAnchorDateId =
-    appliedDateId && isWednesdayDateId(appliedDateId)
+    appliedDateId && isCustomerDeliveryDateId(appliedDateId)
       ? appliedDateId
-      : toDeliveryDateId(upcomingWednesday());
+      : toDeliveryDateId(upcomingCustomerDeliveryDate());
   const { chipRowRef, chips: deliveryChips } = useWeekChipWindow(
     chipAnchorDateId,
     deliveryCounts,
-    { allowPast: true },
+    CUSTOMER_DELIVERY_WEEKDAYS,
   );
 
   const filteredActive = useMemo(
@@ -1506,8 +1619,7 @@ export default function CustomerOrdersPage() {
     [appliedDateId, deferredSearch, ordersWithPacking, statusFilter],
   );
 
-  // Window rows in both modes: API mode loads every order up front.
-  const activeWindow = useLazyWindow(
+  const activeWindow = usePagedList(
     filteredActive,
     `${deferredSearch}|${statusFilter}|${appliedDateId}`,
   );
@@ -1529,7 +1641,7 @@ export default function CustomerOrdersPage() {
     [completedForTable, deferredSearch, sortBy, zipFilter],
   );
 
-  const completedWindow = useLazyWindow(
+  const completedWindow = usePagedList(
     filteredCompleted,
     `${deferredSearch}|${zipFilter}|${sortBy}`,
   );
@@ -1600,8 +1712,13 @@ export default function CustomerOrdersPage() {
           state: mapped.state || listRow.state,
           zip: mapped.zip || listRow.zip,
           items: mapped.items.length ? mapped.items : listRow.items,
+          unavailableItems:
+            mapped.unavailableItems.length > 0
+              ? mapped.unavailableItems
+              : listRow.unavailableItems,
           itemCount: mapped.items.length ? mapped.itemCount : listRow.itemCount,
           total: mapped.total || listRow.total,
+          packingNotes: mapped.packingNotes || listRow.packingNotes,
         });
       })
       .catch((error) => {
@@ -1621,12 +1738,15 @@ export default function CustomerOrdersPage() {
   const statusMenuOrder =
     ordersWithPacking.find((order) => order.id === statusMenu?.orderId) ??
     null;
-  const triggeredStep = statusMenu
-    ? (STEPS_META.find((step) => step.key === statusMenu.stepKey) ?? null)
-    : null;
-  const previousStep = statusMenu
-    ? statusNeighbors(statusMenu.stepKey).previous
-    : null;
+  const statusMenuProgress = statusMenuOrder
+    ? orderProgressIndex(statusMenuOrder.steps, statusMenuOrder.status)
+    : -1;
+  const previousStep =
+    statusMenuProgress > 0 ? STEPS_META[statusMenuProgress - 1] : null;
+  const nextStep =
+    statusMenuProgress >= 0 && statusMenuProgress < STEPS_META.length - 1
+      ? STEPS_META[statusMenuProgress + 1]
+      : null;
   const previousHint =
     previousStep && statusMenuOrder
       ? statusMoveHint(
@@ -1635,14 +1755,21 @@ export default function CustomerOrdersPage() {
           statusMenuOrder.status,
         )
       : "You can only move to the next status.";
-  const triggeredHint =
-    triggeredStep && statusMenuOrder
+  const nextHint =
+    nextStep && statusMenuOrder
       ? statusMoveHint(
-          triggeredStep.key,
+          nextStep.key,
           statusMenuOrder.steps,
           statusMenuOrder.status,
         )
-      : "You can only move to the next status.";
+      : "This order is already at the last status.";
+  const nextIsDelivered = nextStep?.key === "delivered";
+  const nextIsCoolerPickup = nextStep?.key === "coolerPickup";
+  const showStatusMenuTemperature =
+    Boolean(statusMenuOrder) && (nextIsDelivered || statusMenuProgress >= 3);
+  const showStatusMenuReturnedBottles =
+    Boolean(statusMenuOrder) &&
+    (nextIsCoolerPickup || statusMenuProgress >= 4);
 
   // Unfiltered open orders (closed orders are never listed on this tab).
   const ordersTotal = useMemo(
@@ -1676,18 +1803,19 @@ export default function CustomerOrdersPage() {
   }, [calendarOpen]);
 
   useEffect(() => {
-    if (!appliedDateId || isWednesdayDateId(appliedDateId)) return;
+    if (!appliedDateId || isCustomerDeliveryDateId(appliedDateId)) return;
     setAppliedDateId(
-      deliveryWeekId(appliedDateId) || toDeliveryDateId(upcomingWednesday()),
+      customerDeliveryDateId(appliedDateId) ||
+        toDeliveryDateId(upcomingCustomerDeliveryDate()),
     );
   }, [appliedDateId]);
 
   function commitDeliveryDate(dateId: string) {
-    setAppliedDateId(deliveryWeekId(dateId) || dateId);
+    setAppliedDateId(customerDeliveryDateId(dateId) || dateId);
   }
 
   function shiftDeliveryDate(delta: number) {
-    commitDeliveryDate(shiftDateId(chipAnchorDateId, delta * 7));
+    commitDeliveryDate(shiftCustomerDeliveryDateId(chipAnchorDateId, delta));
   }
 
   const dateFilterActive = Boolean(appliedDateId);
@@ -1706,19 +1834,39 @@ export default function CustomerOrdersPage() {
     const existing = ordersWithPacking.find((order) => order.id === orderId);
     if (!existing || statusMoveHint(stepKey, existing.steps, existing.status))
       return;
+    let temperature: number | undefined;
+    if (stepKey === "delivered") {
+      temperature = parseTemperatureInput(statusMenuTemperature);
+      if (temperature === undefined) {
+        setStatusMenuTemperatureError("Enter the cooler temperature.");
+        return;
+      }
+    }
+    let returnedBottles: number | undefined;
+    if (stepKey === "coolerPickup") {
+      returnedBottles = parseReturnedBottlesInput(statusMenuReturnedBottles);
+      if (returnedBottles === undefined) {
+        setStatusMenuReturnedBottlesError("Enter how many bottles were returned.");
+        return;
+      }
+    }
     setStatusMenu(null);
+    setStatusMenuTemperatureError(undefined);
+    setStatusMenuReturnedBottlesError(undefined);
     setStatusChange({
       orderId,
       stepKey,
       direction: "next",
       at: stepKey === "delivered" ? deliveredModalDate(existing) : undefined,
+      temperature,
+      returnedBottles,
     });
   }
 
   async function confirmStatusChange() {
     if (!statusChange || statusSaving) return;
 
-    const { orderId, stepKey, at } = statusChange;
+    const { orderId, stepKey, at, temperature, returnedBottles } = statusChange;
     const targetIndex = STEPS_META.findIndex((step) => step.key === stepKey);
     if (targetIndex < 0) return;
     const existing = ordersWithPacking.find((order) => order.id === orderId);
@@ -1726,6 +1874,8 @@ export default function CustomerOrdersPage() {
       return;
 
     const apiStatus = STEP_API_STATUS[stepKey];
+    if (apiStatus === "delivered" && temperature === undefined) return;
+    if (apiStatus === "cooler_pickup" && returnedBottles === undefined) return;
     const recordId = ordersWithPacking.find(
       (order) => order.id === orderId,
     )?.recordId;
@@ -1736,7 +1886,15 @@ export default function CustomerOrdersPage() {
         if (!recordId) {
           throw new Error("This order is missing a database id.");
         }
-        const updated = await ordersApi.updateStatus(recordId, apiStatus);
+        const updated = await ordersApi.updateStatus(
+          recordId,
+          apiStatus,
+          apiStatus === "delivered" && temperature !== undefined
+            ? { temperature }
+            : apiStatus === "cooler_pickup" && returnedBottles !== undefined
+              ? { returnedBottles }
+              : undefined,
+        );
         saved = responseLooksLikeOrder(updated) ? updated : null;
         if (!saved || !timestampForStep(saved, stepKey)) {
           try {
@@ -1752,13 +1910,29 @@ export default function CustomerOrdersPage() {
       setOrders((current) =>
         current.map((order) =>
           order.id === orderId
-            ? applySavedOrder(order, saved, apiStatus, doneCount, at)
+            ? applySavedOrder(
+                order,
+                saved,
+                apiStatus,
+                doneCount,
+                at,
+                temperature,
+                returnedBottles,
+              )
             : order,
         ),
       );
       setOrderDetail((current) =>
         current?.id === orderId
-          ? applySavedOrder(current, saved, apiStatus, doneCount, at)
+          ? applySavedOrder(
+              current,
+              saved,
+              apiStatus,
+              doneCount,
+              at,
+              temperature,
+              returnedBottles,
+            )
           : current,
       );
       setStatusChange(null);
@@ -1997,6 +2171,9 @@ export default function CustomerOrdersPage() {
                 >
                   <DateNavButton
                     aria-label="Previous dates"
+                    disabled={
+                      chipAnchorDateId <= earliestCarouselChipId(chipAnchorDateId)
+                    }
                     onClick={() => shiftDeliveryDate(-1)}
                   >
                     <ChevronLeft size={14} />
@@ -2017,7 +2194,8 @@ export default function CustomerOrdersPage() {
 
                   {calendarOpen ? (
                     <DeliveryDateCalendar
-                      deliveryWeekdays={WEDNESDAY_WEEKDAYS}
+                      deliveryWeekdays={CUSTOMER_DELIVERY_WEEKDAYS}
+                      minDateId={earliestCarouselChipId(chipAnchorDateId)}
                       dateCounts={deliveryCounts}
                       selectedDateId={appliedDateId}
                       onSelectDate={commitDeliveryDate}
@@ -2107,7 +2285,13 @@ export default function CustomerOrdersPage() {
                               );
                               if (stepIndex > progress + 1) return;
                               const menuWidth = 260;
-                              const menuHeight = 124;
+                              const nextIndex = progress + 1;
+                              const menuHeight =
+                                nextIndex === 4 || progress >= 4
+                                  ? 248
+                                  : nextIndex === 3 || progress >= 3
+                                    ? 156
+                                    : 96;
                               const gap = 8;
                               const spaceBelow =
                                 window.innerHeight - anchor.bottom;
@@ -2115,9 +2299,25 @@ export default function CustomerOrdersPage() {
                               const placeAbove =
                                 spaceBelow < menuHeight + gap &&
                                 spaceAbove > spaceBelow;
-                              setStatusMenu(
+                              const closing =
                                 statusMenu?.orderId === order.id &&
-                                  statusMenu.stepKey === stepKey
+                                statusMenu.stepKey === stepKey;
+                              setStatusMenuTemperature(
+                                closing
+                                  ? ""
+                                  : temperatureInputValue(order.temperature),
+                              );
+                              setStatusMenuTemperatureError(undefined);
+                              setStatusMenuReturnedBottles(
+                                closing
+                                  ? ""
+                                  : order.returnedBottles !== undefined
+                                    ? String(order.returnedBottles)
+                                    : "",
+                              );
+                              setStatusMenuReturnedBottlesError(undefined);
+                              setStatusMenu(
+                                closing
                                   ? null
                                   : {
                                       orderId: order.id,
@@ -2250,22 +2450,27 @@ export default function CustomerOrdersPage() {
             </div>
           )}
 
-          <InfiniteScrollSentinel
-            hasMore={
-              activeTab === "Orders"
-                ? activeWindow.hasMore
-                : completedWindow.hasMore
+          <PaginationBar
+            page={
+              activeTab === "Orders" ? activeWindow.page : completedWindow.page
             }
-            loadedCount={
-              activeTab === "Orders"
-                ? activeWindow.loadedCount
-                : completedWindow.loadedCount
+            total={
+              activeTab === "Orders" ? activeWindow.total : completedWindow.total
             }
-            onLoadMore={
+            pageSize={
               activeTab === "Orders"
-                ? activeWindow.loadMore
-                : completedWindow.loadMore
+                ? activeWindow.pageSize
+                : completedWindow.pageSize
             }
+            onPageChange={
+              activeTab === "Orders"
+                ? activeWindow.setPage
+                : completedWindow.setPage
+            }
+            onPageSizeChange={(nextSize) => {
+              activeWindow.setPageSize(nextSize);
+              completedWindow.setPageSize(nextSize);
+            }}
           />
         </div>
 
@@ -2288,13 +2493,11 @@ export default function CustomerOrdersPage() {
                 <div className="flex gap-2">
                   {previousStep ? (
                     <div className="min-w-0 flex-1">
-                      <div className="mb-1 text-[10px] font-semibold tracking-[0.06em] text-[#8A8A8A] uppercase">
-                        Previous
-                      </div>
                       <StatusChoiceButton
-                        label={previousStep.header}
+                        label={statusMenuLabel(previousStep.key)}
                         enabled={previousHint === null}
                         hint={previousHint}
+                        tone="secondary"
                         onPick={() =>
                           openStatusChange(
                             statusMenu.orderId,
@@ -2304,25 +2507,126 @@ export default function CustomerOrdersPage() {
                       />
                     </div>
                   ) : null}
-                  {triggeredStep ? (
+                  {nextStep ? (
                     <div className="min-w-0 flex-1">
-                      <div className="mb-1 text-[10px] font-semibold tracking-[0.06em] text-[#8A8A8A] uppercase">
-                        Status
-                      </div>
                       <StatusChoiceButton
-                        label={triggeredStep.header}
-                        enabled={triggeredHint === null}
-                        hint={triggeredHint}
+                        label={statusMenuLabel(nextStep.key)}
+                        enabled={nextHint === null}
+                        hint={nextHint}
                         onPick={() =>
-                          openStatusChange(
-                            statusMenu.orderId,
-                            triggeredStep.key,
-                          )
+                          openStatusChange(statusMenu.orderId, nextStep.key)
                         }
                       />
                     </div>
                   ) : null}
                 </div>
+                {showStatusMenuTemperature ? (
+                  <div className="mt-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <label
+                        htmlFor="status-menu-temperature"
+                        className="text-[13px] text-[#111118]"
+                      >
+                        Temperature
+                      </label>
+                      {nextIsDelivered ? (
+                        <div className="relative">
+                          <Input
+                            id="status-menu-temperature"
+                            type="text"
+                            inputMode="decimal"
+                            value={statusMenuTemperature}
+                            onChange={(event) => {
+                              setStatusMenuTemperature(event.target.value);
+                              if (statusMenuTemperatureError) {
+                                setStatusMenuTemperatureError(undefined);
+                              }
+                            }}
+                            placeholder="54"
+                            aria-invalid={Boolean(statusMenuTemperatureError)}
+                            className={cn(
+                              "h-8 w-[78px] rounded-[8px] pr-7 text-right text-[13px]",
+                              statusMenuTemperatureError &&
+                                "border-danger focus:border-danger",
+                            )}
+                          />
+                          <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-[12px] text-[#8A8A8A]">
+                            °F
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="inline-flex h-8 min-w-[78px] items-center justify-center rounded-[8px] border border-[#00000014] bg-white px-2 text-[13px] text-[#111118]">
+                          {statusMenuOrder?.temperature !== undefined
+                            ? formatTemperature(statusMenuOrder.temperature)
+                            : "—"}
+                        </div>
+                      )}
+                    </div>
+                    {statusMenuTemperatureError ? (
+                      <p className="mt-1 text-right text-[11px] text-danger">
+                        {statusMenuTemperatureError}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
+                {showStatusMenuReturnedBottles ? (
+                  <div className="mt-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <label
+                        htmlFor="status-menu-returned-bottles"
+                        className="text-[13px] text-[#111118]"
+                      >
+                        Return Bottles
+                      </label>
+                      {nextIsCoolerPickup ? (
+                        <Input
+                          id="status-menu-returned-bottles"
+                          type="text"
+                          inputMode="numeric"
+                          value={statusMenuReturnedBottles}
+                          onChange={(event) => {
+                            setStatusMenuReturnedBottles(event.target.value);
+                            if (statusMenuReturnedBottlesError) {
+                              setStatusMenuReturnedBottlesError(undefined);
+                            }
+                          }}
+                          placeholder="0"
+                          aria-invalid={Boolean(statusMenuReturnedBottlesError)}
+                          className={cn(
+                            "h-8 w-[78px] rounded-[8px] text-right text-[13px]",
+                            statusMenuReturnedBottlesError &&
+                              "border-danger focus:border-danger",
+                          )}
+                        />
+                      ) : (
+                        <div className="inline-flex h-8 min-w-[78px] items-center justify-center rounded-[8px] border border-[#00000014] bg-white px-2 text-[13px] text-[#111118]">
+                          {statusMenuOrder?.returnedBottles !== undefined
+                            ? statusMenuOrder.returnedBottles
+                            : "—"}
+                        </div>
+                      )}
+                    </div>
+                    {nextIsCoolerPickup ? (
+                      <p className="mt-1 text-[11px] text-[#8A8A8A]">
+                        ${BOTTLE_CREDIT_DOLLARS.toFixed(2)} credit per bottle on
+                        the next order
+                        {parseReturnedBottlesInput(statusMenuReturnedBottles) !==
+                        undefined
+                          ? ` · ${currency(
+                              (parseReturnedBottlesInput(
+                                statusMenuReturnedBottles,
+                              ) ?? 0) * BOTTLE_CREDIT_DOLLARS,
+                            )}`
+                          : ""}
+                      </p>
+                    ) : null}
+                    {statusMenuReturnedBottlesError ? (
+                      <p className="mt-1 text-right text-[11px] text-danger">
+                        {statusMenuReturnedBottlesError}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>,
               document.body,
             )
@@ -2334,6 +2638,7 @@ export default function CustomerOrdersPage() {
           stepKey={statusChange?.stepKey ?? "requested"}
           order={statusChangeOrder}
           deliveredAt={statusChange?.at}
+          returnedBottles={statusChange?.returnedBottles}
           saving={statusSaving}
           onClose={() => {
             if (!statusSaving) setStatusChange(null);

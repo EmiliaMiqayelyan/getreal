@@ -1,11 +1,19 @@
+import { DEFAULT_PAGE_LIMIT } from "@/constants/pagination";
+
 import { apiRequest } from "./client";
-import { normalizeNamedList, pickNamedEntity } from "./normalize";
+import {
+  normalizeNamedList,
+  normalizePaginatedList,
+  pickNamedEntity,
+} from "./normalize";
 
 export type ApiZipCode = {
   id: string;
   zipCode: string;
   city?: string | null;
   state?: string | null;
+  deliveryDayId?: string | null;
+  deliveryDay?: string | null;
   createdAt?: string;
   updatedAt?: string;
 };
@@ -13,6 +21,8 @@ export type ApiZipCode = {
 export type ListZipCodesParams = {
   search?: string;
   zipCode?: string;
+  page?: number;
+  limit?: number;
   signal?: AbortSignal;
 };
 
@@ -21,6 +31,15 @@ export type CreateZipCodePayload = {
   zipCodes?: string[];
   city?: string | null;
   state?: string | null;
+  deliveryDayId?: string | null;
+  deliveryDay?: string | null;
+};
+
+export type UpdateZipCodePayload = {
+  city?: string | null;
+  state?: string | null;
+  deliveryDayId?: string | null;
+  deliveryDay?: string | null;
 };
 
 export type CreateZipCodeResult = {
@@ -64,11 +83,44 @@ export const zipCodesApi = {
     );
   },
 
+  listPage(params: ListZipCodesParams = {}) {
+    const page = params.page ?? 1;
+    const limit = params.limit ?? DEFAULT_PAGE_LIMIT;
+    const query = new URLSearchParams();
+    query.set("page", String(page));
+    query.set("limit", String(limit));
+    if (params.search?.trim()) query.set("search", params.search.trim());
+    return apiRequest<unknown>(`/zip-codes?${query.toString()}`, {
+      signal: params.signal,
+      preserveEnvelope: true,
+    }).then((payload) =>
+      normalizePaginatedList<ApiZipCode>(
+        payload,
+        ["zipCodes", "codes", "data", "results"],
+        { page, limit },
+      ),
+    );
+  },
+
   create(body: CreateZipCodePayload) {
     return apiRequest<unknown>("/zip-codes", {
       method: "POST",
       body: JSON.stringify(body),
     }).then(parseCreateResult);
+  },
+
+  update(idOrZipCode: string, body: UpdateZipCodePayload) {
+    return apiRequest<unknown>(
+      `/zip-codes/${encodeURIComponent(idOrZipCode)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      },
+    ).then(
+      (payload) =>
+        pickNamedEntity<ApiZipCode>(payload, "zipCode") ??
+        (payload as ApiZipCode),
+    );
   },
 
   remove(idOrZipCode: string) {

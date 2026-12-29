@@ -48,7 +48,7 @@ export type PackingLine = {
    * A selected lot with no picks still means the whole quantity comes from that lot.
    */
   picks?: PackingPick[];
-  /** Cooler codes chosen for this line. Empty until the packer selects one. */
+  /** Legacy per-line cooler; order-level `PackingOrder.coolerIds` is used in the UI. */
   coolerIds: string[];
   packed: boolean;
   options: PackingSourceOption[];
@@ -65,6 +65,8 @@ export type PackingOrder = {
   /** Display label, e.g. Wed, Oct 7, 2026. */
   deliveryDate: string;
   deliveryDateId: string;
+  /** Server order status, e.g. `requested` or `packing`. */
+  status?: string;
   /** Set when the packer starts packing. Written by Cooler Packing only. */
   packingStartedAt?: string;
   /** Cooler Ready timestamp. Written by Cooler Packing only. */
@@ -75,6 +77,15 @@ export type PackingOrder = {
   packerId?: string;
   packerName?: string;
   coolerIds: string[];
+  /** Optional packer notes for the order. */
+  packingNotes?: string;
+  /** Unpacked take quantities saved before Cooler Ready. */
+  packingDraft?: {
+    items: {
+      productId: string;
+      picks: PackingPick[];
+    }[];
+  };
   items: PackingLine[];
 };
 
@@ -101,5 +112,6 @@ export type PackingHandoffUpdate = {
   packedAt?: string;
   loadedAt?: string;
   coolerIds: string[];
+  packingNotes?: string;
   items?: PackingLine[];
 };

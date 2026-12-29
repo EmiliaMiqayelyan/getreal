@@ -57,7 +57,7 @@ export const DEMO_ACCOUNTS = {
     username: "admin",
     password: "getreal",
     role: "superadmin" as const,
-    home: "/distributors",
+    home: "/dashboard",
   },
   warehouse: {
     username: "warehouse",

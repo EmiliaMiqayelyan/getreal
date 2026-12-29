@@ -146,6 +146,9 @@ export function startOfLocalDay(date: Date) {
 /** Customer and distributor order chips are weekly Wednesdays (JS weekday 3). */
 export const WEDNESDAY_WEEKDAYS = new Set([3]);
 
+/** Customer deliveries can land on Monday or Wednesday. */
+export const CUSTOMER_DELIVERY_WEEKDAYS = new Set([1, 3]);
+
 export function isWednesdayDateId(dateId: string) {
   const date = parseDeliveryDateId(dateId);
   return date != null && date.getDay() === 3;
@@ -163,6 +166,81 @@ export function upcomingWednesday(from = new Date()) {
 export function deliveryWeekId(dayId: string) {
   const day = dayId ? parseDeliveryDateId(dayId) : null;
   return day ? toDeliveryDateId(upcomingWednesday(day)) : dayId;
+}
+
+export function isCustomerDeliveryDateId(
+  dateId: string,
+  weekdays: Set<number> = CUSTOMER_DELIVERY_WEEKDAYS,
+) {
+  const date = parseDeliveryDateId(dateId);
+  return date != null && weekdays.has(date.getDay());
+}
+
+/** Today when it is a customer delivery day, otherwise the next Monday or Wednesday. */
+export function upcomingCustomerDeliveryDate(
+  from = new Date(),
+  weekdays: Set<number> = CUSTOMER_DELIVERY_WEEKDAYS,
+) {
+  const date = startOfLocalDay(from);
+  for (let offset = 0; offset < 7; offset += 1) {
+    if (weekdays.has(date.getDay())) return date;
+    date.setDate(date.getDate() + 1);
+  }
+  return date;
+}
+
+/** Keep a customer delivery day; otherwise snap forward to the next one. */
+export function customerDeliveryDateId(
+  dayId: string,
+  weekdays: Set<number> = CUSTOMER_DELIVERY_WEEKDAYS,
+) {
+  const day = dayId ? parseDeliveryDateId(dayId) : null;
+  if (!day) return dayId;
+  if (weekdays.has(day.getDay())) return toDeliveryDateId(day);
+  return toDeliveryDateId(upcomingCustomerDeliveryDate(day, weekdays));
+}
+
+export function shiftCustomerDeliveryDateId(
+  dateId: string,
+  delta: number,
+  weekdays: Set<number> = CUSTOMER_DELIVERY_WEEKDAYS,
+) {
+  const date = parseDeliveryDateId(dateId) ?? startOfLocalDay(new Date());
+  const step = delta < 0 ? -1 : 1;
+  let remaining = Math.abs(delta);
+  while (remaining > 0) {
+    date.setDate(date.getDate() + step);
+    if (weekdays.has(date.getDay())) remaining -= 1;
+  }
+  return toDeliveryDateId(date);
+}
+
+export function previousCustomerDeliveryDateId(
+  dateId: string,
+  weekdays: Set<number> = CUSTOMER_DELIVERY_WEEKDAYS,
+) {
+  return shiftCustomerDeliveryDateId(dateId, -1, weekdays);
+}
+
+/** Consecutive customer delivery-day chips starting at `startDateId`. */
+export function customerDeliveryChips(
+  startDateId: string,
+  length: number,
+  counts: ReadonlyMap<string, number> = new Map(),
+  weekdays: Set<number> = CUSTOMER_DELIVERY_WEEKDAYS,
+): WednesdayOrderChip[] {
+  const chips: WednesdayOrderChip[] = [];
+  let cursor = customerDeliveryDateId(startDateId, weekdays);
+  for (let index = 0; index < length; index += 1) {
+    const date = parseDeliveryDateId(cursor);
+    chips.push({
+      id: cursor,
+      label: date ? formatDeliveryChipLabel(date) : cursor,
+      count: counts.get(cursor) ?? 0,
+    });
+    cursor = shiftCustomerDeliveryDateId(cursor, 1, weekdays);
+  }
+  return chips;
 }
 
 export type WednesdayOrderChip = {
@@ -192,14 +270,26 @@ export function earliestCurrentChipId(dateId: string, from = new Date()) {
   return toDeliveryDateId(earliest);
 }
 
-/** Move a weekly chip by `deltaWeeks`, never earlier than today. */
+/** How far carousel chips may go before the current delivery week. */
+export const CAROUSEL_PAST_WEEKS = 3;
+
+/** Earliest weekly chip reachable on carousels: current week minus 3 weeks. */
+export function earliestCarouselChipId(dateId: string, from = new Date()) {
+  return shiftDateId(
+    earliestCurrentChipId(dateId, from),
+    -CAROUSEL_PAST_WEEKS * 7,
+    from,
+  );
+}
+
+/** Move a weekly chip by `deltaWeeks`, never earlier than 3 weeks before the current week. */
 export function shiftCurrentWeekId(
   dateId: string,
   deltaWeeks: number,
   from = new Date(),
 ) {
   const next = shiftDateId(dateId, deltaWeeks * 7, from);
-  const floor = earliestCurrentChipId(dateId, from);
+  const floor = earliestCarouselChipId(dateId, from);
   return next < floor ? floor : next;
 }
 

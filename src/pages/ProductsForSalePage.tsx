@@ -12,18 +12,19 @@ import { createPortal } from "react-dom";
 import { Plus, X } from "lucide-react";
 
 import { AddProductForSaleModal } from "@/components/products/AddProductForSaleModal";
+import { LimitOrderQuantityCheckbox } from "@/components/products/LimitOrderQuantityCheckbox";
 import { Header } from "@/components/layout/AdminHeader";
 import { IdPill } from "@/components/ui/Badge";
 import { AppLoader } from "@/components/ui/AppLoader";
 import { Button } from "@/components/ui/Button";
 import { EmptyStateBox } from "@/components/ui/EmptyStateBox";
 import { IconButton } from "@/components/ui/IconButton";
-import { InfiniteScrollSentinel } from "@/components/ui/InfiniteScrollSentinel";
+import { PaginationBar } from "@/components/ui/PaginationBar";
 import { ScrollTable } from "@/components/ui/ScrollTable";
 import { SearchField } from "@/components/ui/SearchField";
 import { Select } from "@/components/ui/Select";
 import { Switch } from "@/components/ui/Switch";
-import { Tabs } from "@/components/ui/Tabs";
+import { DraggableCategoryTabs } from "@/components/products/DraggableCategoryTabs";
 import { ThumbImage } from "@/components/ui/ThumbImage";
 import { PINNED_HEADER, TABLE_HEADER } from "@/constants/table";
 import {
@@ -35,9 +36,10 @@ import { useAppCatalog, useCatalogSlice } from "@/context/AppCatalogContext";
 import { useRolesUsers } from "@/context/RolesUsersContext";
 import { useApiFeedback } from "@/hooks/useApiFeedback";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
-import { useLazyWindow } from "@/hooks/useLazyWindow";
+import { usePagedList } from "@/hooks/usePagedList";
 import { useIsMdUp } from "@/hooks/useMediaQuery";
 import {
+  categoriesApi,
   isApiConfigured,
   mapApiProductToProductForSale,
   productsApi,
@@ -47,9 +49,18 @@ import { toCreateProductPayload } from "@/lib/api/payloads";
 import { type Item, type ItemPhoto } from "@/types/item";
 import type { Source } from "@/types/source";
 import { type ProductForSale } from "@/types/productForSale";
-import { categoryNamesFromCatalog } from "@/utils/categories";
+import {
+  applyCategoryNameOrder,
+  categoryNamesFromCatalog,
+  categoryReorderPayload,
+  saveOfflineCategoryOrder,
+} from "@/utils/categories";
 import { cn } from "@/utils/cn";
 import { findByEntityRef, recordRef } from "@/utils/entityIds";
+import {
+  confirmLimitOrderQuantitySaved,
+  persistLimitOrderQuantityToInventory,
+} from "@/utils/inventoryOrderLimit";
 import { getItemPrimaryPhoto } from "@/utils/items";
 import { validateAddProductForSale } from "@/utils/productForSaleForm";
 import {
@@ -75,9 +86,9 @@ const BODY = "text-[13px] font-medium leading-none text-[#111118]";
 
 /** One track list for the header and every body row. Not a subgrid item — sticky grid items overlap the first row. */
 const PRODUCT_COLUMNS =
-  "grid grid-cols-[40px_112px_64px_64px_minmax(176px,1fr)_minmax(120px,180px)_96px_minmax(120px,140px)_132px] items-center gap-x-4 px-4";
+  "grid grid-cols-[40px_112px_64px_72px_64px_minmax(176px,1fr)_minmax(120px,180px)_96px_minmax(120px,140px)_132px] items-center gap-x-4 px-4";
 const PRODUCT_MOBILE_COLUMNS =
-  "grid grid-cols-[32px_minmax(0,1fr)_52px_64px] items-center gap-x-3";
+  "grid grid-cols-[32px_minmax(0,1fr)_52px_44px_64px] items-center gap-x-3";
 
 /** Skip paint/layout for offscreen product rows while scrolling. */
 const ROW_SCROLL_HINT =
@@ -267,6 +278,7 @@ function ProductCells({
   row,
   catalog,
   onToggleLive,
+  onToggleLimit,
   onView,
   interactive,
   onHandlePointerDown,
@@ -275,6 +287,7 @@ function ProductCells({
   row: ProductForSale;
   catalog: Item[];
   onToggleLive: (id: string, live: boolean) => void;
+  onToggleLimit: (id: string, enabled: boolean) => void;
   onView: (row: ProductForSale) => void;
   interactive: boolean;
   onHandlePointerDown?: (event: ReactPointerEvent<HTMLButtonElement>) => void;
@@ -308,6 +321,15 @@ function ProductCells({
               disabled={!access.canToggleLive}
               label={`${row.live ? "Disable" : "Enable"} live for ${display.merchandisingName}`}
               onCheckedChange={(live) => onToggleLive(row.id, live)}
+            />
+          </div>
+          <div className="flex justify-center">
+            <LimitOrderQuantityCheckbox
+              id={`limit-qty-mobile-${row.id}`}
+              compact
+              checked={row.limitOrderQuantityToInventory}
+              disabled={!access.canToggleLive}
+              onCheckedChange={(enabled) => onToggleLimit(row.id, enabled)}
             />
           </div>
           <ProductPhotoThumb
@@ -354,6 +376,15 @@ function ProductCells({
           disabled={!access.canToggleLive}
           label={`${row.live ? "Disable" : "Enable"} live for ${display.merchandisingName}`}
           onCheckedChange={(live) => onToggleLive(row.id, live)}
+        />
+      </div>
+      <div className="flex items-center justify-center">
+        <LimitOrderQuantityCheckbox
+          id={`limit-qty-${row.id}`}
+          compact
+          checked={row.limitOrderQuantityToInventory}
+          disabled={!access.canToggleLive}
+          onCheckedChange={(enabled) => onToggleLimit(row.id, enabled)}
         />
       </div>
       <div className="flex items-center">
@@ -407,13 +438,16 @@ function ProductDetailDrawer({
   product,
   catalog,
   sources,
+  onToggleLimit,
   onClose,
 }: {
   product: ProductForSale;
   catalog: Item[];
   sources: Source[];
+  onToggleLimit: (id: string, enabled: boolean) => void;
   onClose: () => void;
 }) {
+  const access = useContext(ProductAccessContext);
   const details = resolveProductDetails(product, catalog);
   const logo = sourceLogo(details.source, sources);
   const panelRef = useRef<HTMLElement>(null);
@@ -480,6 +514,19 @@ function ProductDetailDrawer({
           </span>
         </div>
 
+        <div className="mt-5 rounded-[10px] border border-[#00000014] px-3.5 py-3">
+          <LimitOrderQuantityCheckbox
+            id={`limit-qty-details-${product.id}`}
+            checked={product.limitOrderQuantityToInventory}
+            disabled={!access.canToggleLive}
+            onCheckedChange={(enabled) => onToggleLimit(product.id, enabled)}
+          />
+          <p className="mt-2 text-[12px] leading-relaxed text-[#6B6B6B]">
+            When this is on, customers cannot order more units than are currently
+            available in inventory.
+          </p>
+        </div>
+
         {details.photos.length > 0 ? (
           <div className="mt-5 flex flex-wrap gap-2.5">
             {details.photos.slice(0, 3).map((photo) => (
@@ -513,6 +560,7 @@ function SubcategoryTable({
   rows,
   catalog,
   onToggleLive,
+  onToggleLimit,
   onView,
   onReorder,
   onHeadingPointerDown,
@@ -521,6 +569,7 @@ function SubcategoryTable({
   rows: ProductForSale[];
   catalog: Item[];
   onToggleLive: (id: string, live: boolean) => void;
+  onToggleLimit: (id: string, enabled: boolean) => void;
   onView: (row: ProductForSale) => void;
   onReorder: (
     draggedId: string,
@@ -768,6 +817,7 @@ function SubcategoryTable({
             row={row}
             catalog={catalog}
             onToggleLive={onToggleLive}
+            onToggleLimit={onToggleLimit}
             onView={onView}
             interactive
             onHandlePointerDown={(event) => startDrag(event, row.id)}
@@ -818,13 +868,19 @@ function SubcategoryTable({
               Merchandising Name
             </span>
             <span className="text-right whitespace-nowrap">Live</span>
+            <span
+              className="text-center whitespace-nowrap"
+              title="Limit order quantity to available inventory"
+            >
+              Limitation
+            </span>
             <span className="whitespace-nowrap">Photo</span>
           </div>
           {listMarker}
           {rows.map((row, index) => renderRow(row, index))}
         </div>
       ) : (
-        <ScrollTable minWidth={1220}>
+        <ScrollTable minWidth={1300}>
           {renderHeading()}
           <div>
             <div
@@ -838,6 +894,12 @@ function SubcategoryTable({
               <span aria-hidden />
               <span>ID</span>
               <span>Live</span>
+              <span
+                className="text-center"
+                title="Limit order quantity to available inventory"
+              >
+                Limitation
+              </span>
               <span>Photo</span>
               <span>Merchandising Name</span>
               <span>Source</span>
@@ -872,6 +934,7 @@ function SubcategoryTable({
                 row={draggedRow}
                 catalog={catalog}
                 onToggleLive={onToggleLive}
+                onToggleLimit={onToggleLimit}
                 onView={onView}
                 interactive={false}
               />
@@ -895,6 +958,7 @@ function SubcategoryStack({
   sections,
   catalog,
   onToggleLive,
+  onToggleLimit,
   onView,
   onReorderProducts,
   onReorder,
@@ -902,6 +966,7 @@ function SubcategoryStack({
   sections: Array<{ subcategory: string; rows: ProductForSale[] }>;
   catalog: Item[];
   onToggleLive: (id: string, live: boolean) => void;
+  onToggleLimit: (id: string, enabled: boolean) => void;
   onView: (row: ProductForSale) => void;
   onReorderProducts: (
     subcategory: string,
@@ -1151,6 +1216,7 @@ function SubcategoryStack({
                     rows={section.rows}
                     catalog={catalog}
                     onToggleLive={onToggleLive}
+                    onToggleLimit={onToggleLimit}
                     onView={onView}
                     onReorder={(draggedId, targetId, visibleIds) =>
                       onReorderProducts(
@@ -1215,6 +1281,7 @@ export default function ProductsForSalePage() {
     items: catalog,
     sources,
     categories,
+    setCategories,
     subcategoryRecords,
     setSubcategoryRecords,
     subcategoriesByCategory,
@@ -1283,7 +1350,7 @@ export default function ProductsForSalePage() {
     [catalog, filterCriteria, products],
   );
 
-  const listWindow = useLazyWindow(
+  const listWindow = usePagedList(
     filtered,
     `${search}|${tab}|${subcategoryFilter}|${distributorFilter}|${sourceFilter}`,
   );
@@ -1366,6 +1433,71 @@ export default function ProductsForSalePage() {
     }
   }
 
+  function toggleLimit(id: string, enabled: boolean) {
+    if (!productAccess.canToggleLive) return;
+    const target = products.find((row) => row.id === id);
+    const apply = (value: boolean) => {
+      setProducts((current) =>
+        current.map((row) =>
+          row.id === id
+            ? { ...row, limitOrderQuantityToInventory: value }
+            : row,
+        ),
+      );
+      setViewing((current) =>
+        current?.id === id
+          ? { ...current, limitOrderQuantityToInventory: value }
+          : current,
+      );
+    };
+    apply(enabled);
+    if (target) {
+      persistLimitOrderQuantityToInventory(
+        enabled,
+        target.id,
+        target.recordId,
+      );
+    }
+    const pathId = target ? recordRef(target) : undefined;
+    if (isApiConfigured() && target && !pathId) {
+      apply(!enabled);
+      persistLimitOrderQuantityToInventory(
+        !enabled,
+        target.id,
+        target.recordId,
+      );
+      notifyApiError(
+        new Error("This product is not linked to a server record."),
+        "Failed to update inventory limit.",
+      );
+    } else if (isApiConfigured() && target && pathId) {
+      void productsApi
+        .update(pathId, {
+          limitOrderQuantityToAvailableInventory: enabled,
+          limitOrderQuantityToInventory: enabled,
+        })
+        .then(async () => {
+          const saved = await confirmLimitOrderQuantitySaved(
+            pathId,
+            enabled,
+            productsApi.get,
+          );
+          if (!saved) {
+            throw new Error("The server did not save the inventory limit.");
+          }
+        })
+        .catch((error) => {
+          apply(!enabled);
+          persistLimitOrderQuantityToInventory(
+            !enabled,
+            target.id,
+            target.recordId,
+          );
+          notifyApiError(error, "Failed to update inventory limit.");
+        });
+    }
+  }
+
   function handleReorder(
     category: string,
     subcategory: string,
@@ -1422,6 +1554,38 @@ export default function ProductsForSalePage() {
     void subcategoriesApi.reorder(items).catch((error) => {
       setSubcategoryRecords(previous);
       notifyApiError(error, "Failed to reorder subcategories.");
+    });
+  }
+
+  function handleCategoryReorder(orderedNames: string[]) {
+    if (!productAccess.canChangePlacement) return;
+    const previous = categories;
+    const base =
+      previous.length > 0
+        ? previous
+        : orderedNames.map((name, index) => ({
+            name,
+            position: index + 1,
+          }));
+    const next = applyCategoryNameOrder(base, orderedNames);
+    if (next === previous) return;
+    setCategories(next);
+    if (!isApiConfigured()) {
+      saveOfflineCategoryOrder(orderedNames);
+      return;
+    }
+    const items = categoryReorderPayload(next);
+    if (!items.length) {
+      setCategories(previous);
+      notifyApiError(
+        new Error("Categories are not linked to server records yet."),
+        "Failed to reorder categories.",
+      );
+      return;
+    }
+    void categoriesApi.reorder(items).catch((error) => {
+      setCategories(previous);
+      notifyApiError(error, "Failed to reorder categories.");
     });
   }
 
@@ -1529,11 +1693,13 @@ export default function ProductsForSalePage() {
           </div>
         }
         below={
-          <Tabs
+          <DraggableCategoryTabs
             aria-label="Product categories"
-            items={tabs.map((entry) => ({ id: entry, label: entry }))}
+            categories={categoryNames}
             value={tabs.includes(tab) ? tab : "All"}
             onChange={selectTab}
+            onReorder={handleCategoryReorder}
+            canReorder={productAccess.canChangePlacement}
           />
         }
       />
@@ -1574,6 +1740,7 @@ export default function ProductsForSalePage() {
                       sections={sortable}
                       catalog={catalog}
                       onToggleLive={toggleLive}
+                      onToggleLimit={toggleLimit}
                       onView={setViewing}
                       onReorderProducts={(
                         subcategory,
@@ -1607,6 +1774,7 @@ export default function ProductsForSalePage() {
                             rows={rows}
                             catalog={catalog}
                             onToggleLive={toggleLive}
+                            onToggleLimit={toggleLimit}
                             onView={setViewing}
                             onReorder={(draggedId, targetId, visibleIds) =>
                               handleReorder(
@@ -1624,10 +1792,12 @@ export default function ProductsForSalePage() {
                   </section>
                 );
               })}
-              <InfiniteScrollSentinel
-                hasMore={listWindow.hasMore}
-                loadedCount={listWindow.loadedCount}
-                onLoadMore={listWindow.loadMore}
+              <PaginationBar
+                page={listWindow.page}
+                total={listWindow.total}
+                pageSize={listWindow.pageSize}
+                onPageChange={listWindow.setPage}
+                onPageSizeChange={listWindow.setPageSize}
               />
             </div>
           )}
@@ -1647,6 +1817,7 @@ export default function ProductsForSalePage() {
             product={viewingProduct}
             catalog={catalog}
             sources={sources}
+            onToggleLimit={toggleLimit}
             onClose={() => setViewing(null)}
           />
         ) : null}

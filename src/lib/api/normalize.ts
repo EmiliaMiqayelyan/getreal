@@ -114,6 +114,18 @@ export function normalizePaginatedList<T>(
   const limit = meta.limit ?? fallback.limit ?? DEFAULT_PAGE_LIMIT;
   const total = meta.total ?? items.length;
 
+  // Older list routes ignore page/limit and return every row. Slice locally
+  // so numbered pagination still works until those APIs are deployed.
+  if (items.length > limit) {
+    const start = (page - 1) * limit;
+    return {
+      items: items.slice(start, start + limit),
+      total: meta.total ?? items.length,
+      page,
+      limit,
+    };
+  }
+
   return { items, total, page, limit };
 }
 

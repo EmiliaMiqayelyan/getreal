@@ -3,6 +3,7 @@ import type { Item } from "@/types/item";
 import type { ProductForSale } from "@/types/productForSale";
 import type {
   ManualOrderDraft,
+  PlacedOrder,
   ReviewGroup,
 } from "@/types/distributorOrder";
 
@@ -48,8 +49,7 @@ function findProductForLine(
     }
     if (
       catalogItem &&
-      (entry.itemId === catalogItem.id ||
-        entry.itemId === catalogItem.recordId)
+      (entry.itemId === catalogItem.id || entry.itemId === catalogItem.recordId)
     ) {
       return true;
     }
@@ -87,11 +87,12 @@ function toOrderItemPayloads(
       skipped.push(line.itemName);
       continue;
     }
-    const productId = product.recordId && isUuid(product.recordId)
-      ? product.recordId
-      : isUuid(product.id)
-        ? product.id
-        : apiId(product);
+    const productId =
+      product.recordId && isUuid(product.recordId)
+        ? product.recordId
+        : isUuid(product.id)
+          ? product.id
+          : apiId(product);
     if (!isUuid(productId)) {
       skipped.push(line.itemName);
       continue;
@@ -248,4 +249,164 @@ export async function syncManualDistributorOrder(
   });
   if (created) warnSkippedLines(skipped);
   return created;
+}
+
+function editDeliveryDate(value?: string) {
+  if (!value) return undefined;
+  const parsed = Date.parse(value);
+  return Number.isNaN(parsed) ? value : new Date(parsed).toISOString();
+}
+
+async function patchDistributorOrder(
+  orderId: string,
+  items: CreateOrderItemPayload[],
+  deliveryDate?: string,
+): Promise<ApiOrder | null> {
+  try {
+    return await ordersApi.edit(orderId, {
+      items,
+      deliveryDate: editDeliveryDate(deliveryDate),
+    });
+  } catch (error) {
+    toastFromApi(
+      formatApiError(error, "Failed to update distributor order."),
+      "error",
+    );
+    return null;
+  }
+}
+
+function memberOrderId(order: PlacedOrder) {
+  if (order.recordId && isUuid(order.recordId)) return order.recordId;
+  if (isUuid(order.id)) return order.id;
+  return "";
+}
+
+/**
+ * Save edits to a placed distributor order. Merged display rows update each
+ * member order, matching lines by product id and source.
+ */
+export async function syncEditedDistributorOrder(
+  members: PlacedOrder[],
+  draft: ManualOrderDraft,
+  products: ProductForSale[],
+  catalogItems: Item[] = [],
+): Promise<boolean> {
+  if (!isApiConfigured()) return true;
+
+  const { payloads, skipped } = toOrderItemPayloads(
+    draft.items,
+    products,
+    catalogItems,
+  );
+  if (payloads.length === 0) {
+    toastFromApi(
+      "Could not update order: add matching products for sale for these items first.",
+      "error",
+    );
+    return false;
+  }
+
+  const targets = members
+    .map((order) => ({ order, id: memberOrderId(order) }))
+    .filter((entry) => entry.id);
+  if (targets.length === 0) {
+    toastFromApi(
+      "Could not update order: this order has no server id.",
+      "error",
+    );
+    return false;
+  }
+
+  if (targets.length === 1) {
+    const updated = await patchDistributorOrder(
+      targets[0].id,
+      payloads,
+      draft.deliveryDateIso,
+    );
+    if (updated) warnSkippedLines(skipped);
+    return Boolean(updated);
+  }
+
+  const productOwner = new Map<string, string>();
+  const sourceOwner = new Map<string, string>();
+  for (const { order, id } of targets) {
+    for (const item of order.items) {
+      if (
+        item.productId &&
+        isUuid(item.productId) &&
+        !productOwner.has(item.productId)
+      ) {
+        productOwner.set(item.productId, id);
+      }
+      const source = item.source.trim().toLowerCase();
+      if (source && !sourceOwner.has(source)) sourceOwner.set(source, id);
+    }
+  }
+
+  const grouped = new Map<string, CreateOrderItemPayload[]>();
+  for (const { id } of targets) grouped.set(id, []);
+  const fallbackId = targets[0].id;
+
+  for (const payload of payloads) {
+    const line = draft.items.find(
+      (item) => item.productId === payload.productId,
+    );
+    const source = line?.source.trim().toLowerCase() ?? "";
+    const owner =
+      productOwner.get(payload.productId) ||
+      (source ? sourceOwner.get(source) : undefined) ||
+      fallbackId;
+    grouped.get(owner)?.push(payload);
+  }
+
+  try {
+    for (const { id } of targets) {
+      const items = grouped.get(id) ?? [];
+      if (items.length === 0) {
+        await ordersApi.updateStatus(id, "cancelled");
+        continue;
+      }
+      const updated = await ordersApi.edit(id, {
+        items,
+        deliveryDate: editDeliveryDate(draft.deliveryDateIso),
+      });
+      if (!updated) return false;
+    }
+    warnSkippedLines(skipped);
+    return true;
+  } catch (error) {
+    toastFromApi(
+      formatApiError(error, "Failed to update distributor order."),
+      "error",
+    );
+    return false;
+  }
+}
+
+/** Cancel every member of a placed distributor order that is still open. */
+export async function cancelPlacedDistributorOrders(
+  members: PlacedOrder[],
+): Promise<boolean> {
+  if (!isApiConfigured()) return true;
+  const ids = [...new Set(members.map(memberOrderId).filter(Boolean))];
+  if (ids.length === 0) {
+    toastFromApi(
+      "Could not delete order: this order has no server id.",
+      "error",
+    );
+    return false;
+  }
+  try {
+    for (const id of ids) {
+      await ordersApi.updateStatus(id, "cancelled");
+    }
+    return true;
+  } catch (error) {
+    toastFromApi(
+      formatApiError(error, "Failed to delete distributor order."),
+      "error",
+    );
+    return false;
+  }
 }

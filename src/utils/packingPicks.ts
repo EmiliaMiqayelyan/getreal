@@ -52,8 +52,12 @@ export function picksFromOrderItem(line: ApiOrderItem): PackingPick[] {
     }));
   if (fromPicks.length) return fromPicks;
   const id = line.inventoryRecordId?.trim();
-  if (line.packed && id && (line.quantity ?? 0) > 0) {
-    return [{ inventoryRecordId: id, quantity: line.quantity ?? 0 }];
+  const taken =
+    line.packedQuantity ??
+    line.packed_quantity ??
+    (line.packed ? (line.quantity ?? 0) : 0);
+  if (id && taken > 0) {
+    return [{ inventoryRecordId: id, quantity: taken }];
   }
   return [];
 }
@@ -75,6 +79,13 @@ export type PackingLineSummary = {
   locationPlace: string;
 };
 
+/** Sum of on-hand units across every inventory lot offered for this line. */
+export function lineInStockTotal(item: PackingLine): number | null {
+  if (!item.options.length) return null;
+  if (item.options.some((option) => option.quantity == null)) return null;
+  return item.options.reduce((sum, option) => sum + (option.quantity ?? 0), 0);
+}
+
 export function packingLineSummary(item: PackingLine): PackingLineSummary {
   const allocation = lineAllocation(item);
   const options = pickedOptions(item);
@@ -95,7 +106,7 @@ export function packingLineSummary(item: PackingLine): PackingLineSummary {
   );
   const source =
     options.length === 1 || sameSource
-      ? `${first.distributor} / ${first.source}`
+      ? [first.distributor, first.source].filter(Boolean).join(" / ")
       : "Multiple sources";
 
   const dated = [...options].sort((a, b) => {
