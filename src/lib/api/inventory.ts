@@ -1,5 +1,3 @@
-import { isUuid } from "@/utils/entityIds";
-
 import { apiRequest } from "./client";
 import type { ApiInventory } from "./types";
 import { normalizeNamedList, pickNamedEntity } from "./normalize";
@@ -274,42 +272,6 @@ export function expirationTimestamp(value: string | null | undefined) {
   const parsed = Date.parse(text);
   if (Number.isNaN(parsed)) return undefined;
   return new Date(parsed).toISOString();
-}
-
-export function moneyAmount(
-  value: string | number | null | undefined,
-): number | undefined {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return Math.round(value * 100) / 100;
-  }
-  const text = cleanText(typeof value === "string" ? value : undefined);
-  if (!text || /^\d{4}-\d{2}-\d{2}/.test(text)) return undefined;
-  const parsed = Number(text.replace(/[$,]/g, ""));
-  if (!Number.isFinite(parsed)) return undefined;
-  return Math.round(parsed * 100) / 100;
-}
-
-/** Build the inventory write body from the stock workflow, skipping empty values. */
-export function buildInventoryPayload(input: {
-  itemId: string;
-  quantity: number;
-  location?: string | null;
-  expirationDate?: string | null;
-  distributorOrderId?: string | null;
-  status?: InventoryStatus | null;
-}): CreateInventoryPayload {
-  const body: CreateInventoryPayload = {
-    itemId: input.itemId,
-    quantity: Math.max(0, Math.round(input.quantity)),
-  };
-  const location = cleanText(input.location);
-  if (location) body.location = location;
-  const expirationDate = expirationTimestamp(input.expirationDate);
-  if (expirationDate) body.expirationDate = expirationDate;
-  const orderId = cleanText(input.distributorOrderId);
-  if (orderId && isUuid(orderId)) body.distributorOrderId = orderId;
-  if (input.status) body.status = input.status;
-  return body;
 }
 
 function readCents(

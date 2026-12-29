@@ -1346,6 +1346,9 @@ export default function ProductsForSalePage() {
       setProducts((current) =>
         current.map((row) => (row.id === id ? { ...row, live: !live } : row)),
       );
+      setViewing((current) =>
+        current?.id === id ? { ...current, live: !live } : current,
+      );
       notifyApiError(
         new Error("This product is not linked to a server record."),
         "Failed to update live status.",
@@ -1371,29 +1374,39 @@ export default function ProductsForSalePage() {
     visibleIds: string[],
   ) {
     if (!productAccess.canChangePlacement) return;
-    setProducts((current) => {
-      const previous = current;
-      const next = reorderProductsInSubcategory(
-        current,
-        category,
-        subcategory,
-        draggedId,
-        targetId,
-        visibleIds,
-        catalog,
+    const next = reorderProductsInSubcategory(
+      products,
+      category,
+      subcategory,
+      draggedId,
+      targetId,
+      visibleIds,
+      catalog,
+    );
+    if (next === products) return;
+    const reorderedIds = new Set(visibleIds);
+    const previousOrder = new Map(
+      products
+        .filter((product) => reorderedIds.has(product.id))
+        .map((product) => [product.id, product.sortOrder] as const),
+    );
+    setProducts(next);
+    if (!isApiConfigured()) return;
+    const positions = next.flatMap((product) => {
+      if (!reorderedIds.has(product.id)) return [];
+      const id = recordRef(product);
+      return id ? [{ id, position: product.sortOrder }] : [];
+    });
+    if (!positions.length) return;
+    void productsApi.reorder(positions).catch((error) => {
+      // Roll back only the reordered rows so later edits are kept.
+      setProducts((current) =>
+        current.map((product) => {
+          const sortOrder = previousOrder.get(product.id);
+          return sortOrder === undefined ? product : { ...product, sortOrder };
+        }),
       );
-      if (isApiConfigured()) {
-        const positions = next.flatMap((product, index) => {
-          const id = recordRef(product);
-          return id ? [{ id, position: product.sortOrder ?? index }] : [];
-        });
-        if (!positions.length) return next;
-        void productsApi.reorder(positions).catch((error) => {
-          setProducts(previous);
-          notifyApiError(error, "Failed to reorder products.");
-        });
-      }
-      return next;
+      notifyApiError(error, "Failed to reorder products.");
     });
   }
 

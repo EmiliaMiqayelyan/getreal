@@ -38,7 +38,12 @@ import {
   type PackerManagerOrder,
 } from "@/data/packerManager";
 import { ELIGIBLE_PACKERS, type EligiblePacker } from "@/data/packers";
-import { isApiConfigured, ordersApi, usersApi } from "@/lib/api";
+import {
+  collectPaginated,
+  isApiConfigured,
+  ordersApi,
+  usersApi,
+} from "@/lib/api";
 import {
   orderCustomerName,
   orderModelId,
@@ -75,16 +80,10 @@ function packerManagerApiLive() {
 
 const PAGE_LIMIT = 100;
 
-async function listAllPages<T>(
+function listAllPages<T>(
   load: (page: number) => Promise<PaginatedResult<T>>,
 ) {
-  const items: T[] = [];
-  for (let page = 1; page < 50; page += 1) {
-    const result = await load(page);
-    items.push(...result.items);
-    if (result.items.length < PAGE_LIMIT) break;
-  }
-  return items;
+  return collectPaginated((page) => load(page), PAGE_LIMIT);
 }
 
 function orderDeliveryDateId(value?: string | null) {
@@ -131,14 +130,21 @@ function AssignPackerMenu({
     );
   });
 
+  // Parents pass an inline onClose; a ref keeps the listeners from re-subscribing every render.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   useEffect(() => {
     function onPointerDown(event: MouseEvent) {
       const target = event.target as Node;
       if (panelRef.current?.contains(target) || anchor.contains(target)) return;
-      onClose();
+      onCloseRef.current();
     }
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        // Close only this popover, not a dialog underneath it.
+        event.stopPropagation();
+        onCloseRef.current();
+      }
     }
     document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -146,7 +152,7 @@ function AssignPackerMenu({
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [anchor, onClose]);
+  }, [anchor]);
 
   return createPortal(
     <div
@@ -512,9 +518,11 @@ export default function PackerManagerPage() {
     if (!canAssign || savingCode) return;
     const order = orders.find((entry) => entry.code === orderCode);
     setAssignMenu(null);
-    if (!packer && !order?.packerId) return;
-    if (packer && order?.packerId === packer.id) return;
+    // Compare against what the table shows (server row + local handoff), not the raw row.
     const live = liveCatalog.find((entry) => entry.code === orderCode);
+    const currentPackerId = live?.packerId ?? order?.packerId;
+    if (!packer && !currentPackerId) return;
+    if (packer && currentPackerId === packer.id) return;
     if (live?.packingStartedAt) {
       showError("The packer can't be changed after packing has started.");
       return;

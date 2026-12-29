@@ -44,6 +44,7 @@ export function ExportButton({
 
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
+        event.stopPropagation();
         setPanelOpen(false);
       }
     }

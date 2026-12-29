@@ -1,6 +1,10 @@
 import type { Source } from "@/types/source";
 import { downloadCsvFile, exportFilename } from "@/utils/csvExport";
-import { apiId, findByEntityRef } from "@/utils/entityIds";
+import {
+  apiId,
+  findByEntityRef,
+  type IdentifiedEntity,
+} from "@/utils/entityIds";
 import {
   formatCityState,
   formatFullAddress,
@@ -203,6 +207,55 @@ export function attachSourceIds<T extends SourceLinked>(
     ...record,
     sourceId: record.sourceId ?? resolveSourceId(record.source, sources),
   }));
+}
+
+/**
+ * Lookup built once per update with the same result as `findByEntityRef`
+ * (first entity whose id or recordId equals the ref).
+ */
+export function indexByEntityRef<T extends IdentifiedEntity>(entities: T[]) {
+  const index = new Map<string, T>();
+  for (const entity of entities) {
+    if (!index.has(entity.id)) index.set(entity.id, entity);
+    if (entity.recordId && !index.has(entity.recordId)) {
+      index.set(entity.recordId, entity);
+    }
+  }
+  return (ref: string | null | undefined): T | undefined =>
+    ref ? index.get(ref) : undefined;
+}
+
+/** First entry per exact name, matching `rows.find((row) => row.name === name)`. */
+export function indexByName<T extends { name: string }>(rows: T[]) {
+  const index = new Map<string, T>();
+  for (const row of rows) {
+    if (!index.has(row.name)) index.set(row.name, row);
+  }
+  return index;
+}
+
+/**
+ * `findSourceForRecord` for many records: builds its lookups once.
+ * Returns the same source `findSourceForRecord` would for each record.
+ */
+export function createSourceRecordLookup(
+  sources: Source[],
+  previousSources: Source[] = [],
+) {
+  const byRef = indexByEntityRef(sources);
+  const previousById = new Map(
+    previousSources.map((source) => [source.id, source]),
+  );
+  const byName = new Map<string, Source>();
+  for (const source of sources) {
+    if (!byName.has(source.name)) byName.set(source.name, source);
+    const previous = previousById.get(source.id);
+    if (previous && !byName.has(previous.name)) {
+      byName.set(previous.name, source);
+    }
+  }
+  return (record: SourceLinked) =>
+    record.sourceId ? byRef(record.sourceId) : byName.get(record.source);
 }
 
 export function findSourceForRecord(

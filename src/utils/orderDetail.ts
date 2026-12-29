@@ -4,6 +4,7 @@ import {
   type ApiOrder,
   type ApiOrderItem,
 } from "@/lib/api";
+import { calendarDayPart, parseApiDate } from "@/utils/deliveryCalendar";
 import { publicCode } from "@/utils/entityIds";
 
 export type OrderDetailItem = {
@@ -59,11 +60,11 @@ export function asRecord(value: unknown) {
   return null;
 }
 
+/** Calendar days (incl. midnight-UTC day values) read as local noon, as before. */
 function parseFlexibleDate(value: string) {
-  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    return new Date(`${value}T12:00:00`);
-  }
-  return new Date(value);
+  const day = calendarDayPart(value);
+  if (day) return new Date(`${day}T12:00:00`);
+  return parseApiDate(value) ?? new Date(Number.NaN);
 }
 
 export function formatOrderStamp(value: string) {

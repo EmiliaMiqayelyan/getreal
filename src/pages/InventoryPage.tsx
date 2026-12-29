@@ -138,12 +138,11 @@ function escapeLabel(value: string) {
 function printStockLabel(item: StockItem) {
   const location = stockItemLocation(item);
   if (!location) return;
-  const popup = window.open(
-    "",
-    "_blank",
-    "noopener,noreferrer,width=420,height=520",
-  );
+  // `noopener` makes window.open return null, so the label could never be
+  // written. Open normally and cut the opener link by hand instead.
+  const popup = window.open("", "_blank", "width=420,height=520");
   if (!popup) return;
+  popup.opener = null;
   const itemId = escapeLabel(item.orderId);
   const itemName = escapeLabel(item.itemName);
   const storage = escapeLabel(location);
@@ -343,7 +342,11 @@ function FlatLocationSelect({
     }
 
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") {
+        // Close only this popover, not a dialog underneath it.
+        event.stopPropagation();
+        setOpen(false);
+      }
     }
 
     document.addEventListener("mousedown", onPointerDown);
@@ -711,6 +714,15 @@ function StockItemsView({
         if (section.id !== distributeTarget.sectionId) return section;
 
         const nextItems: StockItem[] = [];
+        // Re-distributing a row must not reuse an id already in this section.
+        const usedIds = new Set(section.items.map((item) => item.id));
+        const uniqueSplitId = (baseId: string) => {
+          let suffix = 1;
+          while (usedIds.has(`${baseId}-loc-${suffix}`)) suffix += 1;
+          const id = `${baseId}-loc-${suffix}`;
+          usedIds.add(id);
+          return id;
+        };
         for (const item of section.items) {
           if (item.id !== distributeTarget.itemId) {
             nextItems.push(item);
@@ -719,7 +731,7 @@ function StockItemsView({
           valid.forEach((split, index) => {
             nextItems.push({
               ...item,
-              id: index === 0 ? item.id : `${item.id}-loc-${index}`,
+              id: index === 0 ? item.id : uniqueSplitId(item.id),
               qty: split.qty,
               qtyAfterUnpack: String(split.qty),
               location: split.location,
@@ -1174,6 +1186,15 @@ export default function InventoryPage() {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [storingId, setStoringId] = useState<string | null>(null);
   const [showToast, setShowToast] = useState(false);
+  const toastTimerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (toastTimerRef.current != null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    },
+    [],
+  );
   const [savingLocation, setSavingLocation] = useState(false);
   const [editTarget, setEditTarget] = useState<EditLocationTarget | null>(null);
   const [editSplits, setEditSplits] = useState<LocationSplit[]>([]);
@@ -1186,34 +1207,34 @@ export default function InventoryPage() {
   /** Ignore an inventory list that started before the latest store or reload. */
   const inventoryLoadId = useRef(0);
 
-  const unreceivedItems = useMemo(
-    () =>
-      apiItems.map((item, index) =>
-        mapApiItemToItem(item, index, {
-          categoriesById: new Map(
-            categories
-              .filter((entry) => entry.id && entry.name)
-              .map((entry) => [entry.id as string, entry.name as string]),
-          ),
-          subcategoriesById: new Map(
-            subcategoryRecords
-              .filter((entry) => entry.id)
-              .map((entry) => [entry.id as string, entry.name]),
-          ),
-          distributorsById: new Map(
-            distributors.flatMap((entry) =>
-              entry.recordId ? [[entry.recordId, entry.name] as const] : [],
-            ),
-          ),
-          sourcesById: new Map(
-            sources.flatMap((entry) =>
-              entry.recordId ? [[entry.recordId, entry.name] as const] : [],
-            ),
-          ),
-        }),
+  const unreceivedItems = useMemo(() => {
+    // Build the lookups once, not once per item.
+    const lookups = {
+      categoriesById: new Map(
+        categories
+          .filter((entry) => entry.id && entry.name)
+          .map((entry) => [entry.id as string, entry.name as string]),
       ),
-    [apiItems, categories, distributors, sources, subcategoryRecords],
-  );
+      subcategoriesById: new Map(
+        subcategoryRecords
+          .filter((entry) => entry.id)
+          .map((entry) => [entry.id as string, entry.name]),
+      ),
+      distributorsById: new Map(
+        distributors.flatMap((entry) =>
+          entry.recordId ? [[entry.recordId, entry.name] as const] : [],
+        ),
+      ),
+      sourcesById: new Map(
+        sources.flatMap((entry) =>
+          entry.recordId ? [[entry.recordId, entry.name] as const] : [],
+        ),
+      ),
+    };
+    return apiItems.map((item, index) =>
+      mapApiItemToItem(item, index, lookups),
+    );
+  }, [apiItems, categories, distributors, sources, subcategoryRecords]);
 
   const sections = useMemo(() => {
     if (!liveInventory) return localSections;
@@ -1539,12 +1560,22 @@ export default function InventoryPage() {
             location: row.location.trim(),
           })),
         });
+      } catch (error) {
+        notifyApiError(error, "Failed to update location.");
+        setSavingLocation(false);
+        return;
+      }
+      // The split is saved: close now so a retry cannot split the lot twice.
+      setEditTarget(null);
+      try {
         const loadId = ++inventoryLoadId.current;
         const rows = await inventoryApi.list({ fresh: true });
         if (loadId === inventoryLoadId.current) setLiveRows(rows);
-        setEditTarget(null);
       } catch (error) {
-        notifyApiError(error, "Failed to update location.");
+        notifyApiError(
+          error,
+          "Location was updated, but the inventory list failed to refresh.",
+        );
       } finally {
         setSavingLocation(false);
       }
@@ -1741,7 +1772,13 @@ export default function InventoryPage() {
     );
     setStoringId(null);
     setShowToast(true);
-    window.setTimeout(() => setShowToast(false), 2500);
+    if (toastTimerRef.current != null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
+      setShowToast(false);
+    }, 2500);
 
     return { ok: true, storedIds: ready.map((item) => item.id) };
   }

@@ -57,7 +57,10 @@ export function AddProductForSaleModal({
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
         if (menuOpen) setMenuOpen(false);
-        else handleClose();
+        else if (!saving) {
+          setItemError("");
+          onClose();
+        }
       }
     }
     window.addEventListener("keydown", onKey);

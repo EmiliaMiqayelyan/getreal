@@ -482,7 +482,11 @@ function IconPicker({
     }
 
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") {
+        // Close only this popover, not a dialog underneath it.
+        event.stopPropagation();
+        setOpen(false);
+      }
     }
 
     document.addEventListener("mousedown", onPointerDown);
@@ -617,6 +621,8 @@ export default function PushNotificationsPage() {
   const [triggerFilter, setTriggerFilter] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
+  /** True once the user changes the open draft, so a late load cannot replace it. */
+  const draftEditedRef = useRef(false);
   const triggerCatalogRef = useRef(triggerCatalog);
   triggerCatalogRef.current = triggerCatalog;
 
@@ -706,13 +712,21 @@ export default function PushNotificationsPage() {
 
   const listWindow = useLazyWindow(filtered, `${query}|${triggerFilter}`);
 
+  function editDraft(updater: (current: Draft) => Draft) {
+    draftEditedRef.current = true;
+    setDraft(updater);
+  }
+
   function openCreate() {
+    editRequestRef.current += 1;
+    draftEditedRef.current = false;
     setDraft(emptyDraft());
     setModalOpen(true);
   }
 
   function openEdit(item: PushNotification) {
     const requestId = ++editRequestRef.current;
+    draftEditedRef.current = false;
     setDraft(draftFromNotification(item, triggerCatalog));
     setModalOpen(true);
     const pathId = recordRef(item);
@@ -720,7 +734,9 @@ export default function PushNotificationsPage() {
     void notificationRulesApi
       .getById(pathId)
       .then((remote) => {
-        if (requestId !== editRequestRef.current) return;
+        if (requestId !== editRequestRef.current || draftEditedRef.current) {
+          return;
+        }
         const mapped = mapApiNotificationRule(remote, 0);
         setDraft((current) =>
           current.recordId === item.recordId
@@ -739,6 +755,7 @@ export default function PushNotificationsPage() {
 
   function closeModal() {
     if (pending) return;
+    editRequestRef.current += 1;
     setModalOpen(false);
     setDraft(emptyDraft());
   }
@@ -933,7 +950,7 @@ export default function PushNotificationsPage() {
       ? iconCatalog.find((item) => item.id === trigger.defaultIconId)
       : undefined;
     const allowed = trigger?.allowedTimings ?? ["before", "after"];
-    setDraft((current) => ({
+    editDraft((current) => ({
       ...current,
       triggerKey,
       header: trigger?.defaultTitle || current.header,
@@ -1158,7 +1175,7 @@ export default function PushNotificationsPage() {
             <Select
               value={draft.sourceKind}
               onChange={(value) => {
-                setDraft((current) => ({
+                editDraft((current) => ({
                   ...current,
                   sourceKind: value === "schedule" ? "schedule" : "trigger",
                 }));
@@ -1190,7 +1207,7 @@ export default function PushNotificationsPage() {
                     <Select
                       value={draft.period}
                       onChange={(value) =>
-                        setDraft((current) => ({
+                        editDraft((current) => ({
                           ...current,
                           period:
                             value === "before" || value === "after"
@@ -1209,7 +1226,7 @@ export default function PushNotificationsPage() {
                     <Select
                       value={draft.days}
                       onChange={(value) =>
-                        setDraft((current) => ({ ...current, days: value }))
+                        editDraft((current) => ({ ...current, days: value }))
                       }
                       placeholder="Select"
                       aria-label="Day"
@@ -1222,7 +1239,7 @@ export default function PushNotificationsPage() {
                     <Select
                       value={draft.hours}
                       onChange={(value) =>
-                        setDraft((current) => ({ ...current, hours: value }))
+                        editDraft((current) => ({ ...current, hours: value }))
                       }
                       placeholder="Select"
                       aria-label="Hours"
@@ -1235,7 +1252,7 @@ export default function PushNotificationsPage() {
                     <Select
                       value={draft.minutes}
                       onChange={(value) =>
-                        setDraft((current) => ({ ...current, minutes: value }))
+                        editDraft((current) => ({ ...current, minutes: value }))
                       }
                       placeholder="Select"
                       aria-label="Min"
@@ -1257,7 +1274,7 @@ export default function PushNotificationsPage() {
                 <Select
                   value={draft.scheduleKind}
                   onChange={(value) => {
-                    setDraft((current) => ({
+                    editDraft((current) => ({
                       ...current,
                       scheduleKind:
                         value === "recurring" ? "recurring" : "one_time",
@@ -1277,7 +1294,7 @@ export default function PushNotificationsPage() {
                       <Select
                         value={draft.weekday}
                         onChange={(weekday) =>
-                          setDraft((current) => ({ ...current, weekday }))
+                          editDraft((current) => ({ ...current, weekday }))
                         }
                         placeholder="Select"
                         aria-label="Weekday"
@@ -1297,7 +1314,7 @@ export default function PushNotificationsPage() {
                         type="time"
                         value={draft.time}
                         onChange={(event) =>
-                          setDraft((current) => ({
+                          editDraft((current) => ({
                             ...current,
                             time: event.target.value,
                           }))
@@ -1320,7 +1337,7 @@ export default function PushNotificationsPage() {
                       <DatePicker
                         value={draft.date}
                         onChange={(date) =>
-                          setDraft((current) => ({ ...current, date }))
+                          editDraft((current) => ({ ...current, date }))
                         }
                         aria-label="Date"
                         placeholder="Select date"
@@ -1338,7 +1355,7 @@ export default function PushNotificationsPage() {
                         type="time"
                         value={draft.time}
                         onChange={(event) =>
-                          setDraft((current) => ({
+                          editDraft((current) => ({
                             ...current,
                             time: event.target.value,
                           }))
@@ -1369,7 +1386,7 @@ export default function PushNotificationsPage() {
               value={draft.header}
               maxLength={255}
               onChange={(event) =>
-                setDraft((current) => ({
+                editDraft((current) => ({
                   ...current,
                   header: event.target.value,
                 }))
@@ -1388,7 +1405,7 @@ export default function PushNotificationsPage() {
               id="notification-description"
               value={draft.description}
               onChange={(event) =>
-                setDraft((current) => ({
+                editDraft((current) => ({
                   ...current,
                   description: event.target.value,
                 }))
@@ -1404,7 +1421,7 @@ export default function PushNotificationsPage() {
             icons={iconCatalog}
             value={draft.iconUrl}
             onChange={(iconUrl) =>
-              setDraft((current) => ({ ...current, iconUrl }))
+              editDraft((current) => ({ ...current, iconUrl }))
             }
           />
         </div>

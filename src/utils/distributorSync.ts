@@ -4,7 +4,12 @@ import type { ProductForSale } from "@/types/productForSale";
 import type { Source } from "@/types/source";
 import { apiId, findByEntityRef, matchesEntityRef } from "@/utils/entityIds";
 import { getItemSaleUnit } from "@/utils/items";
-import { getSourceEffectiveDistributor, findSourceForRecord } from "@/utils/sources";
+import {
+  createSourceRecordLookup,
+  getSourceEffectiveDistributor,
+  indexByEntityRef,
+  indexByName,
+} from "@/utils/sources";
 
 type DistributorLinked = {
   distributor: string;
@@ -134,13 +139,39 @@ export function withResolvedDistributor<T extends DistributorLinked>(
   };
 }
 
+/**
+ * `withResolvedDistributor` for many records: builds the distributor lookups
+ * once per update. Returns the same result for each record.
+ */
+export function createDistributorResolver(distributors: Distributor[]) {
+  const byRef = indexByEntityRef(distributors);
+  const byName = indexByName(distributors);
+  return <T extends DistributorLinked>(record: T): T => {
+    let distributorId = record.distributorId;
+    if (distributorId == null) {
+      const normalized = record.distributor.trim();
+      const match = normalized ? byName.get(normalized) : undefined;
+      distributorId = match ? apiId(match) : undefined;
+    }
+    if (!distributorId) return record;
+
+    const distributor = byRef(distributorId);
+    return {
+      ...record,
+      distributorId: distributor ? apiId(distributor) : distributorId,
+      distributor: distributor?.name ?? record.distributor,
+    };
+  };
+}
+
 export function syncCatalogItemsForSources(
   sources: Source[],
   items: Item[],
   previousSources: Source[],
 ): Item[] {
+  const findSource = createSourceRecordLookup(sources, previousSources);
   return items.map((item) => {
-    const source = findSourceForRecord(item, sources, previousSources);
+    const source = findSource(item);
     if (!source) return item;
 
     const effective = getSourceEffectiveDistributor(source);
@@ -177,13 +208,15 @@ export function syncCatalogProductsForSources(
   items: Item[],
   previousSources: Source[],
 ): ProductForSale[] {
+  const findItem = indexByEntityRef(items);
+  const findSource = createSourceRecordLookup(sources, previousSources);
   return products.map((product) => {
-    const linkedItem = findByEntityRef(items, product.itemId);
+    const linkedItem = findItem(product.itemId);
     if (linkedItem) {
       return syncProductWithItem(product, linkedItem);
     }
 
-    const source = findSourceForRecord(product, sources, previousSources);
+    const source = findSource(product);
     if (!source) return product;
 
     const effective = getSourceEffectiveDistributor(source);
@@ -223,9 +256,10 @@ export function syncCatalogProductsForItems(
   items: Item[],
   products: ProductForSale[],
 ): ProductForSale[] {
+  const findItem = indexByEntityRef(items);
   return products.map((product) => {
     if (!product.itemId) return product;
-    const item = findByEntityRef(items, product.itemId);
+    const item = findItem(product.itemId);
     if (!item) return product;
     return syncProductWithItem(product, item);
   });

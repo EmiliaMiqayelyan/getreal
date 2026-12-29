@@ -64,6 +64,8 @@ export function AddSourceModal({
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [saving, setSaving] = useState(false);
   const logoFileRef = useRef<File | null>(null);
+  /** blob: preview URL created here and not yet handed to onSave. */
+  const logoBlobUrlRef = useRef<string | null>(null);
   const formDirtyRef = useRef(false);
 
   const distributorOptions = useMemo(
@@ -127,9 +129,24 @@ export function AddSourceModal({
     setDescription("");
   }, [open, source]);
 
+  useEffect(() => {
+    if (!open) return;
+    // Revoke an unsaved preview when the modal closes or unmounts.
+    return () => {
+      if (logoBlobUrlRef.current) URL.revokeObjectURL(logoBlobUrlRef.current);
+      logoBlobUrlRef.current = null;
+    };
+  }, [open]);
+
   if (!open) return null;
 
+  function releaseLogoBlobUrl() {
+    if (logoBlobUrlRef.current) URL.revokeObjectURL(logoBlobUrlRef.current);
+    logoBlobUrlRef.current = null;
+  }
+
   function clearLogo() {
+    releaseLogoBlobUrl();
     logoFileRef.current = null;
     setLogoName(undefined);
     setLogoUrl(null);
@@ -214,6 +231,8 @@ export function AddSourceModal({
         }
       }
 
+      // A saved preview may still be shown by the parent; stop owning it.
+      if (nextLogoUrl === logoBlobUrlRef.current) logoBlobUrlRef.current = null;
       await onSave({
         id: source?.id ?? "SOR-TEMP",
         name: name.trim(),
@@ -452,7 +471,10 @@ export function AddSourceModal({
                   }
                   setImageError("");
                   logoFileRef.current = file;
-                  setLogoUrl(URL.createObjectURL(file));
+                  releaseLogoBlobUrl();
+                  const previewUrl = URL.createObjectURL(file);
+                  logoBlobUrlRef.current = previewUrl;
+                  setLogoUrl(previewUrl);
                   setLogoName(file.name);
                 }}
               />

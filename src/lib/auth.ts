@@ -137,6 +137,13 @@ function decodeJwtPayload(token: string): Record<string, unknown> | null {
   }
 }
 
+/** True when the JWT carries an `exp` claim that has passed. */
+function isTokenExpired(token: string): boolean {
+  const exp = decodeJwtPayload(token)?.exp;
+  if (typeof exp !== "number" || !Number.isFinite(exp)) return false;
+  return Date.now() >= exp * 1000;
+}
+
 function readStoredProfile(): SessionProfile | null {
   try {
     const raw = localStorage.getItem(SESSION_PROFILE_KEY);
@@ -234,6 +241,13 @@ export function isAuthenticated(): boolean {
 
     // When API is configured, a Bearer token is required for authorized calls.
     if (isApiConfigured() && !getAuthToken()) {
+      clearSessionStorage();
+      return false;
+    }
+
+    // An expired JWT would make every API call fail with 401; sign out instead.
+    const token = getAuthToken();
+    if (token && isTokenExpired(token)) {
       clearSessionStorage();
       return false;
     }

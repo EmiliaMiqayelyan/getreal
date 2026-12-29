@@ -1,7 +1,6 @@
 import {
   ORDER_DEMAND_BY_DATE,
   ORDER_ITEM_CATEGORIES,
-  ORDER_LIST_ITEMS,
 } from "@/constants/distributorOrders";
 import { ordersApi } from "@/lib/api/orders";
 import type { ApiInventory } from "@/lib/api/types";
@@ -231,20 +230,6 @@ export async function openOrderInvoice(order: PlacedOrder) {
   );
 }
 
-/** @deprecated Use openOrderInvoice. Kept so older call sites keep working. */
-export function downloadOrderInvoice(order: PlacedOrder) {
-  return openOrderInvoice(order);
-}
-
-export function getOrderDemandForDate(dateId: string): PreviewRow[] {
-  return ORDER_DEMAND_BY_DATE[dateId] ?? [];
-}
-
-/** Products needing a distributor order for a delivery date (sidebar chips). */
-export function getOrderDemandCountForDate(dateId: string): number {
-  return getOrderDemandForDate(dateId).length;
-}
-
 /** Total products awaiting distributor orders across all delivery dates. */
 export function getTotalOrderDemandCount(): number {
   return Object.values(ORDER_DEMAND_BY_DATE).reduce(
@@ -365,30 +350,6 @@ export function applyCalculatedQuantitiesForCategory(
   });
 }
 
-export function makeWorkingRowsForDate(dateId: string): WorkingOrderRow[] {
-  const previewIds = new Set(
-    getOrderDemandForDate(dateId).map((row) => row.id),
-  );
-
-  return ORDER_LIST_ITEMS.filter((row) => previewIds.has(row.id)).map(
-    (row) => ({
-      ...row,
-      quantity: 0,
-    }),
-  );
-}
-
-export function productFilterOptions(items: OrderListItem[]) {
-  const categories = Array.from(
-    new Set(items.map((item) => item.category)),
-  ).sort();
-
-  return categories.map((category) => ({
-    value: category,
-    label: category,
-  }));
-}
-
 export function getOrderDemandEmptyMessage(
   criteria: OrderDemandFilterCriteria,
 ) {
@@ -484,17 +445,14 @@ export function groupDeliveredOrders(
     days.get(order.day)!.push(order);
   }
 
-  return Array.from(weeks.entries())
-    .sort(([left], [right]) => right.localeCompare(left))
-    .map(([week, days]) => ({
-      week,
-      days: Array.from(days.entries())
-        .sort(([left], [right]) => right.localeCompare(left))
-        .map(([day, dayOrders]) => ({
-          day,
-          orders: dayOrders,
-        })),
-    }));
+  // Input is already sorted by the chosen sort; Map keeps first-seen order.
+  return Array.from(weeks.entries()).map(([week, days]) => ({
+    week,
+    days: Array.from(days.entries()).map(([day, dayOrders]) => ({
+      day,
+      orders: dayOrders,
+    })),
+  }));
 }
 
 export function getDeliveredEmptyMessage(criteria: DeliveredFilterCriteria) {

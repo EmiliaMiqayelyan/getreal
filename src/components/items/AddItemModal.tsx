@@ -74,6 +74,11 @@ function uid() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
+function revokeAllBlobUrls(urls: Set<string>) {
+  for (const url of urls) URL.revokeObjectURL(url);
+  urls.clear();
+}
+
 function FieldError({ message }: { message?: string }) {
   if (!message) return null;
   return <p className="text-danger mt-1 text-[11px]">{message}</p>;
@@ -129,6 +134,8 @@ export function AddItemModal({
   const [deleting, setDeleting] = useState(false);
   const [manageSubcategoriesOpen, setManageSubcategoriesOpen] = useState(false);
   const formDirtyRef = useRef(false);
+  /** blob: preview URLs created here and not yet handed to onSave. */
+  const ownedBlobUrlsRef = useRef(new Set<string>());
 
   const distributorOptions = useMemo(
     () => distributors.map((entry) => entry.name).sort(),
@@ -260,6 +267,18 @@ export function AddItemModal({
     setManageSubcategoriesOpen(false);
   }, [item, open]);
 
+  useEffect(() => {
+    if (!open) return;
+    // Revoke unsaved previews when the modal closes or unmounts.
+    const owned = ownedBlobUrlsRef.current;
+    return () => revokeAllBlobUrls(owned);
+  }, [open]);
+
+  function revokeOwnedBlobUrl(url: string) {
+    if (!ownedBlobUrlsRef.current.delete(url)) return;
+    URL.revokeObjectURL(url);
+  }
+
   if (!open) return null;
 
   function handleClose() {
@@ -333,6 +352,8 @@ export function AddItemModal({
 
     savingRef.current = true;
     setSaving(true);
+    // Saved previews may still be shown by the parent; stop owning them.
+    for (const photo of photos) ownedBlobUrlsRef.current.delete(photo.url);
     try {
       await onSave({
         id: item?.id ?? "IT-TEMP",
@@ -649,12 +670,14 @@ export function AddItemModal({
                     onChange={(event) => {
                       const file = event.target.files?.[0];
                       if (!file || photos.length >= ITEM_PHOTO_MAX) return;
+                      const previewUrl = URL.createObjectURL(file);
+                      ownedBlobUrlsRef.current.add(previewUrl);
                       setPhotos((current) =>
                         selectPrimaryPhoto([
                           ...current,
                           {
                             id: uid(),
-                            url: URL.createObjectURL(file),
+                            url: previewUrl,
                             name: file.name,
                             file,
                             isPrimary: current.length === 0,
@@ -722,15 +745,16 @@ export function AddItemModal({
                             )}
                             <button
                               type="button"
-                              onClick={() =>
+                              onClick={() => {
+                                revokeOwnedBlobUrl(photo.url);
                                 setPhotos((current) =>
                                   selectPrimaryPhoto(
                                     current.filter(
                                       (entry) => entry.id !== photo.id,
                                     ),
                                   ),
-                                )
-                              }
+                                );
+                              }}
                               className="cursor-pointer text-[12px] font-medium text-[#E25B5B] hover:underline"
                             >
                               Delete

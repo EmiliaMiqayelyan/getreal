@@ -39,6 +39,25 @@ type ChartMode = "daily" | "weekly" | "monthly";
 
 const MISSING = "N/A";
 
+/**
+ * Both charts load the same endpoint. When their modes match (e.g. on mount),
+ * share one in-flight request instead of sending it twice.
+ */
+const pendingCharts = new Map<
+  ChartMode,
+  ReturnType<typeof dashboardApi.getChart>
+>();
+
+function getChartShared(mode: ChartMode) {
+  const pending = pendingCharts.get(mode);
+  if (pending) return pending;
+  const request = dashboardApi.getChart(mode).finally(() => {
+    pendingCharts.delete(mode);
+  });
+  pendingCharts.set(mode, request);
+  return request;
+}
+
 function readStat(
   stats: Record<string, unknown> | null,
   keys: string[],
@@ -300,7 +319,7 @@ export default function DashboardPage() {
 
     async function loadOrdersChart() {
       try {
-        const ordersChart = await dashboardApi.getChart(ordersMode);
+        const ordersChart = await getChartShared(ordersMode);
         if (cancelled) return;
         setOrdersChartApi(
           Array.isArray(ordersChart)
@@ -333,7 +352,7 @@ export default function DashboardPage() {
 
     async function loadRevenueChart() {
       try {
-        const revenueChart = await dashboardApi.getChart(revenueMode);
+        const revenueChart = await getChartShared(revenueMode);
         if (cancelled) return;
         setRevenueChartApi(
           Array.isArray(revenueChart)

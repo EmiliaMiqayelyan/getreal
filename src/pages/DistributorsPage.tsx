@@ -167,7 +167,11 @@ function FilesMenu({ documents }: { documents: Distributor["documents"] }) {
     }
 
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") {
+        // Close only this popover, not a dialog underneath it.
+        event.stopPropagation();
+        setOpen(false);
+      }
     }
 
     document.addEventListener("mousedown", onPointerDown);
@@ -326,6 +330,13 @@ function NotesHover({ notes }: { notes: string }) {
   );
 }
 
+/** Put a row back at its original position after a failed delete. */
+function reinsertAt<T>(rows: T[], row: T, index: number): T[] {
+  const next = [...rows];
+  next.splice(Math.min(Math.max(index, 0), next.length), 0, row);
+  return next;
+}
+
 export default function DistributorsPage() {
   useDocumentTitle("Distributors");
   const { sessionPermissions } = useRolesUsers();
@@ -337,6 +348,7 @@ export default function DistributorsPage() {
     distributors: rows,
     saveDistributor,
     removeDistributor,
+    setDistributors,
     setItems,
     setSources,
   } = useAppCatalog();
@@ -407,13 +419,24 @@ export default function DistributorsPage() {
     if (!editing) return;
     const snapshot = editing;
     const recordId = recordRef(snapshot);
+    const index = rows.findIndex((row) => row.id === snapshot.id);
+    const restore = () => {
+      saveDistributor(snapshot, "create");
+      setDistributors((current) =>
+        reinsertAt(
+          current.filter((row) => row.id !== snapshot.id),
+          current.find((row) => row.id === snapshot.id) ?? snapshot,
+          index,
+        ),
+      );
+    };
     removeDistributor(snapshot.id);
     if (!isApiConfigured()) {
       showSuccess("Distributor deleted.");
       return;
     }
     if (!recordId) {
-      saveDistributor(snapshot, "create");
+      restore();
       notifyApiError(
         new Error("This distributor is not linked to a server record."),
         "Failed to delete distributor.",
@@ -445,7 +468,7 @@ export default function DistributorsPage() {
         showSuccess("Distributor deleted.");
       })
       .catch((error) => {
-        saveDistributor(snapshot, "create");
+        restore();
         notifyApiError(error, "Failed to delete distributor.");
       });
   }

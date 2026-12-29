@@ -48,6 +48,7 @@ import {
 import {
   coolersApi,
   distributorsApi,
+  collectPaginated,
   inventoryApi,
   isApiConfigured,
   itemsApi,
@@ -438,6 +439,9 @@ function SourcePicker({
     setQtyById(next);
   }
 
+  // Parents pass an inline onClose; a ref keeps the listeners from re-subscribing every render.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   useEffect(() => {
     function onPointerDown(event: MouseEvent) {
       const target = event.target as Node;
@@ -448,10 +452,14 @@ function SourcePicker({
       ) {
         return;
       }
-      onClose();
+      onCloseRef.current();
     }
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        // Close only this popover, not a dialog underneath it.
+        event.stopPropagation();
+        onCloseRef.current();
+      }
     }
     document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -459,7 +467,7 @@ function SourcePicker({
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [anchor, onClose]);
+  }, [anchor]);
 
   return createPortal(
     <div
@@ -584,21 +592,17 @@ function SourcePicker({
   );
 }
 
-async function loadStandardOrders() {
-  const orders: ApiOrder[] = [];
-  for (let page = 1; page < 50; page += 1) {
-    const result = await ordersApi.list({
+function loadStandardOrders(): Promise<ApiOrder[]> {
+  return collectPaginated((page, limit) =>
+    ordersApi.list({
       type: "standard",
       // Skip delivered / return / archived so Cooler Packing does not pull the full history.
       active: true,
       page,
-      limit: 100,
+      limit,
       fresh: true,
-    });
-    orders.push(...result.items);
-    if (result.items.length < 100) break;
-  }
-  return orders;
+    }),
+  );
 }
 
 function mapStandardOrder(
@@ -1303,7 +1307,11 @@ export default function PackingCoolersPage() {
   }
 
   function openPacking(order: PackOrder) {
-    if (!order.packedAt && !order.loadedAt) {
+    // Start once: re-opening must not send another start (it could move the start time).
+    const alreadyStarted = Boolean(
+      order.packingStartedAt || packingByCode[order.code]?.packingStartedAt,
+    );
+    if (!order.packedAt && !order.loadedAt && !alreadyStarted) {
       if (apiLive && order.recordId) {
         void ordersApi
           .startPacking(order.recordId)
@@ -1451,6 +1459,16 @@ export default function PackingCoolersPage() {
                     ? { inventoryRecordId: single.inventoryRecordId }
                     : {}),
                 });
+                // Record each saved line right away: if a later line fails, a retry
+                // must not send (and deduct stock for) this one again.
+                const savedRemote = remote;
+                setOrders((current) =>
+                  current.map((row) =>
+                    row.id === activeOrder.id
+                      ? applyRemoteOrder(row, savedRemote)
+                      : row,
+                  ),
+                );
               }
               const assignment = coolerAssignments(
                 updated.items,

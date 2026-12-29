@@ -75,21 +75,23 @@ function isPersistableHttpOrDataUrl(url: string | undefined): url is string {
 export async function resolveItemPhotoUrls(
   photos: Array<{ url: string; file?: File; isPrimary?: boolean }>,
 ): Promise<Array<{ url: string; isPrimary: boolean }>> {
+  if (photos.some((photo) => photo.file && !isUploadableImage(photo.file))) {
+    throw new Error("Item photos must be JPEG, PNG, or WebP.");
+  }
+  const uploaded = await Promise.all(
+    photos.map(async (photo) => {
+      if (photo.file) return uploadImage(photo.file);
+      if (isPersistableHttpOrDataUrl(photo.url)) return photo.url;
+      return undefined;
+    }),
+  );
   const resolved: Array<{ url: string; isPrimary: boolean }> = [];
-  for (const photo of photos) {
-    let url: string | undefined;
-    if (photo.file) {
-      if (!isUploadableImage(photo.file)) {
-        throw new Error("Item photos must be JPEG, PNG, or WebP.");
-      }
-      url = await uploadImage(photo.file);
-    } else if (isPersistableHttpOrDataUrl(photo.url)) {
-      url = photo.url;
-    }
+  photos.forEach((photo, index) => {
+    const url = uploaded[index];
     if (url) {
       resolved.push({ url, isPrimary: Boolean(photo.isPrimary) });
     }
-  }
+  });
   if (resolved.length === 0) return [];
   const primaryIndex = resolved.findIndex((photo) => photo.isPrimary);
   const selected = primaryIndex === -1 ? 0 : primaryIndex;

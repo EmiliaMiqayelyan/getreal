@@ -103,6 +103,13 @@ function SourcePhoto({
   );
 }
 
+/** Put a row back at its original position after a failed delete. */
+function reinsertAt<T>(rows: T[], row: T, index: number): T[] {
+  const next = [...rows];
+  next.splice(Math.min(Math.max(index, 0), next.length), 0, row);
+  return next;
+}
+
 export default function SourcePage() {
   useDocumentTitle("Source");
   const { sessionPermissions } = useRolesUsers();
@@ -191,11 +198,12 @@ export default function SourcePage() {
     if (!editing) return;
     const id = editing.id;
     const snapshot = editing;
+    const index = rows.findIndex((row) => row.id === id);
     setSources((current) => current.filter((row) => row.id !== id));
     if (isApiConfigured()) {
       const pathId = recordRef(editing);
       if (!pathId) {
-        setSources((current) => [snapshot, ...current]);
+        setSources((current) => reinsertAt(current, snapshot, index));
         notifyApiError(
           new Error("This source is not linked to a server record."),
           "Failed to delete source.",
@@ -203,7 +211,7 @@ export default function SourcePage() {
         return;
       }
       void sourcesApi.remove(pathId).catch((error) => {
-        setSources((current) => [snapshot, ...current]);
+        setSources((current) => reinsertAt(current, snapshot, index));
         notifyApiError(error, "Failed to delete source.");
       });
     }

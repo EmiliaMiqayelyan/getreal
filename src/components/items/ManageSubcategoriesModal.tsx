@@ -231,6 +231,7 @@ export function ManageSubcategoriesModal({
                             }
                             if (event.key === "Escape") {
                               event.preventDefault();
+                              event.stopPropagation();
                               cancelEdit();
                             }
                           }}

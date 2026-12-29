@@ -278,14 +278,21 @@ function RejectReasonPopover({
   const [photoError, setPhotoError] = useState(false);
   const [photoMessage, setPhotoMessage] = useState("Problem photo is required.");
 
+  // Parents pass an inline onClose; a ref keeps the listeners from re-subscribing every render.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   useEffect(() => {
     function onPointerDown(event: MouseEvent) {
       const target = event.target as Node;
       if (panelRef.current?.contains(target) || anchor.contains(target)) return;
-      onClose();
+      onCloseRef.current();
     }
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        // Close only this popover, not a dialog underneath it.
+        event.stopPropagation();
+        onCloseRef.current();
+      }
     }
     document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -293,7 +300,7 @@ function RejectReasonPopover({
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [anchor, onClose]);
+  }, [anchor]);
 
   function handleSelectReason(reason: RejectReason) {
     if (!photoTaken) {
@@ -421,7 +428,11 @@ function ExpirationDatePicker({
       setOpen(false);
     }
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") {
+        // Close only this popover, not a dialog underneath it.
+        event.stopPropagation();
+        setOpen(false);
+      }
     }
     document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -1470,9 +1481,21 @@ export default function DistributorDeliveriesPage() {
   const ordersRef = useRef(orders);
   ordersRef.current = orders;
   const loadedDeliveryIds = useRef(new Set<string>());
+  /** Detail requests still running, by row id. Toggling rows must not cancel or repeat them. */
+  const inFlightDeliveryIds = useRef(new Set<string>());
+  /** Rows whose detail failed while open; retried after the row is closed and reopened. */
+  const failedDeliveryIds = useRef(new Set<string>());
+  const mountedRef = useRef(true);
   const [detailLoadingIds, setDetailLoadingIds] = useState<Set<string>>(
     () => new Set(),
   );
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!isApiConfigured()) return;
@@ -1481,86 +1504,80 @@ export default function DistributorDeliveriesPage() {
     if (viewingId) openIds.add(viewingId);
     for (const id of expanded) openIds.add(id);
 
+    for (const id of [...failedDeliveryIds.current]) {
+      if (!openIds.has(id)) failedDeliveryIds.current.delete(id);
+    }
+
     const pending = ordersRef.current.filter(
       (order) =>
         openIds.has(order.id) &&
         order.recordId &&
         !loadedDeliveryIds.current.has(order.recordId) &&
+        !inFlightDeliveryIds.current.has(order.id) &&
+        !failedDeliveryIds.current.has(order.id) &&
         orderNeedsLineDetails(order),
     );
     if (!pending.length) return;
 
-    const pendingIds = pending.map((order) => order.id);
+    for (const order of pending) inFlightDeliveryIds.current.add(order.id);
     setDetailLoadingIds((current) => {
       const next = new Set(current);
-      for (const id of pendingIds) next.add(id);
+      for (const order of pending) next.add(order.id);
       return next;
     });
 
-    let cancelled = false;
-    const clearPending = () => {
-      setDetailLoadingIds((current) => {
-        const next = new Set(current);
-        for (const id of pendingIds) next.delete(id);
-        return next;
-      });
-    };
-    void Promise.all(
-      pending.map(async (order) => {
-        const recordId = order.recordId;
-        if (!recordId) return null;
-        try {
-          const remote = await ordersApi.getById(recordId);
-          const mapped = mapDelivery(remote as ApiDelivery, 0);
-          let items = mergeLineItems(order.items, mapped.items);
-          if (order.checked && items.some((item) => !item.expiration)) {
-            try {
-              const lots = await inventoryApi.list({
-                distributorOrderId: recordId,
-              });
-              items = applyInventoryLots(items, lots, recordId);
-            } catch {
-              // The order line stays as returned when inventory cannot be read.
-            }
+    async function loadDetail(order: (typeof pending)[number]) {
+      const recordId = order.recordId;
+      if (!recordId) return;
+      try {
+        const remote = await ordersApi.getById(recordId);
+        const mapped = mapDelivery(remote as ApiDelivery, 0);
+        let items = mergeLineItems(order.items, mapped.items);
+        if (order.checked && items.some((item) => !item.expiration)) {
+          try {
+            const lots = await inventoryApi.list({
+              distributorOrderId: recordId,
+            });
+            items = applyInventoryLots(items, lots, recordId);
+          } catch {
+            // The order line stays as returned when inventory cannot be read.
           }
-          return {
-            id: order.id,
-            recordId,
-            mapped: { ...mapped, items },
-          };
-        } catch (error) {
-          if (!cancelled) notifyApiError(error, "Failed to load order details.");
-          return null;
         }
-      }),
-    ).then((results) => {
-      if (cancelled) return;
-      for (const result of results) {
-        if (result?.recordId) loadedDeliveryIds.current.add(result.recordId);
+        if (!mountedRef.current) return;
+        loadedDeliveryIds.current.add(recordId);
+        if (!items.length) return;
+        setOrders((current) =>
+          current.map((row) =>
+            row.id === order.id
+              ? {
+                  ...row,
+                  items: mergeLineItems(row.items, items),
+                  distributor:
+                    mapped.distributor && mapped.distributor !== "Distributor"
+                      ? mapped.distributor
+                      : row.distributor,
+                  totalPrice: mapped.totalPrice || row.totalPrice,
+                }
+              : row,
+          ),
+        );
+      } catch (error) {
+        if (!mountedRef.current) return;
+        failedDeliveryIds.current.add(order.id);
+        notifyApiError(error, "Failed to load order details.");
+      } finally {
+        inFlightDeliveryIds.current.delete(order.id);
+        if (mountedRef.current) {
+          setDetailLoadingIds((current) => {
+            const next = new Set(current);
+            next.delete(order.id);
+            return next;
+          });
+        }
       }
-      setOrders((current) =>
-        current.map((row) => {
-          const hit = results.find((entry) => entry?.id === row.id);
-          if (!hit?.mapped.items.length) return row;
-          return {
-            ...row,
-            items: mergeLineItems(row.items, hit.mapped.items),
-            distributor:
-              hit.mapped.distributor && hit.mapped.distributor !== "Distributor"
-                ? hit.mapped.distributor
-                : row.distributor,
-            totalPrice: hit.mapped.totalPrice || row.totalPrice,
-          };
-        }),
-      );
-    })
-    .finally(() => {
-      if (!cancelled) clearPending();
-    });
-    return () => {
-      cancelled = true;
-      clearPending();
-    };
+    }
+
+    for (const order of pending) void loadDetail(order);
   }, [checkingId, expanded, notifyApiError, viewingId]);
 
   const checkingOrder = orders.find((order) => order.id === checkingId) ?? null;
@@ -1999,7 +2016,10 @@ export default function DistributorDeliveriesPage() {
 
             {listWindow.visible.map((order) => {
               const open = expanded.has(order.id);
-              const results = itemResults[order.id];
+              // After a reload only the server lines know about rejections.
+              const results =
+                itemResults[order.id] ??
+                (order.checked ? checksFromLines(order.items) : undefined);
 
               return (
                 <div key={order.id} className="contents">

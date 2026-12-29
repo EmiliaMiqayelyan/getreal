@@ -55,20 +55,26 @@ function isScrollableOverflow(value: string) {
 function freezeBackgroundScrollables() {
   frozenScrollables = [];
   const nodes = document.body.querySelectorAll<HTMLElement>("*");
+  const targets: HTMLElement[] = [];
 
+  // Read pass only. Writing styles inside this loop would invalidate layout and
+  // force a full recalc on every following element (very slow on big tables).
   for (const el of nodes) {
+    const style = getComputedStyle(el);
+    const scrollY = isScrollableOverflow(style.overflowY);
+    const scrollX = isScrollableOverflow(style.overflowX);
+    if (!scrollY && !scrollX) continue;
+
+    const canY = scrollY && el.scrollHeight > el.clientHeight + 1;
+    const canX = scrollX && el.scrollWidth > el.clientWidth + 1;
+    if (!canX && !canY) continue;
     if (el.closest("[data-scroll-lock-allow]")) continue;
 
-    const style = getComputedStyle(el);
-    const canY =
-      isScrollableOverflow(style.overflowY) &&
-      el.scrollHeight > el.clientHeight + 1;
-    const canX =
-      isScrollableOverflow(style.overflowX) &&
-      el.scrollWidth > el.clientWidth + 1;
+    targets.push(el);
+  }
 
-    if (!canX && !canY) continue;
-
+  // Write pass.
+  for (const el of targets) {
     frozenScrollables.push({
       el,
       overflow: el.style.overflow,

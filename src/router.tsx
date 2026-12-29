@@ -1,9 +1,8 @@
-import { createBrowserRouter, Navigate } from "react-router";
+import { createBrowserRouter } from "react-router";
 
 import { AdminLayout } from "@/components/layout/AdminLayout";
+import { HomeRedirect } from "@/components/layout/HomeRedirect";
 import { ROUTES } from "@/constants";
-import { getRoleHome } from "@/constants/navigation";
-import { isAuthenticated } from "@/lib/auth";
 import { lazyPage } from "@/lib/lazyPage";
 import LoginPage from "@/pages/LoginPage";
 
@@ -28,13 +27,6 @@ const PushNotificationsPage = lazyPage(
   () => import("@/pages/PushNotificationsPage"),
 );
 const ZipCodesPage = lazyPage(() => import("@/pages/ZipCodesPage"));
-
-function HomeRedirect() {
-  if (!isAuthenticated()) {
-    return <Navigate to={ROUTES.login} replace />;
-  }
-  return <Navigate to={getRoleHome() ?? ROUTES.distributors} replace />;
-}
 
 export const router = createBrowserRouter([
   {

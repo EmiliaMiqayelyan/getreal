@@ -10,6 +10,7 @@ import {
 
 import { createInitialPackingHandoff } from "@/data/packerManager";
 import type { PackingHandoffUpdate } from "@/types/packing";
+import { isApiConfigured } from "@/lib/api";
 
 const HANDOFF_STORAGE_KEY = "getreal.packingHandoff.v2";
 
@@ -65,7 +66,13 @@ function readStoredHandoff(): Record<string, PackingHandoffUpdate> | null {
 export function PackingHandoffProvider({ children }: { children: ReactNode }) {
   const [packingByCode, setPackingByCode] = useState<
     Record<string, PackingHandoffUpdate>
-  >(() => readStoredHandoff() ?? createInitialPackingHandoff());
+  >(
+    // Demo packing records only belong to offline mode; with a live API they would
+    // override real orders whose codes happen to match.
+    () =>
+      readStoredHandoff() ??
+      (isApiConfigured() ? {} : createInitialPackingHandoff()),
+  );
 
   useEffect(() => {
     try {

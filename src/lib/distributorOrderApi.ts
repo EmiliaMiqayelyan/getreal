@@ -438,6 +438,8 @@ export async function loadDistributorOrderScreen(
   demandDayIds: string[];
   demandError: string | null;
   inProgress: PlacedOrder[];
+  /** Set when open orders failed to load; `inProgress` is then empty, not authoritative. */
+  inProgressError: string | null;
 }> {
   const fresh = options?.fresh ?? false;
   const [demandResult, openOrders] = await Promise.all([
@@ -448,7 +450,13 @@ export async function loadDistributorOrderScreen(
         error: formatApiError(error, "Failed to load order demand."),
       }),
     ),
-    loadOpenDistributorOrders(fresh).catch(() => [] as ApiOrder[]),
+    loadOpenDistributorOrders(fresh).then(
+      (orders) => ({ orders, error: null as string | null }),
+      (error: unknown) => ({
+        orders: [] as ApiOrder[],
+        error: formatApiError(error, "Failed to load in-progress orders."),
+      }),
+    ),
   ]);
 
   // Chips start at the current delivery week. Older weeks are not shown.
@@ -477,7 +485,7 @@ export async function loadDistributorOrderScreen(
   const demandDateIds = [
     ...new Set(days.map((dayId) => deliveryWeekId(dayId))),
   ];
-  const inProgress = openOrders.map((order, index) =>
+  const inProgress = openOrders.orders.map((order, index) =>
     mapApiDistributorOrder(order, input.distributors, index, input.items),
   );
 
@@ -487,5 +495,6 @@ export async function loadDistributorOrderScreen(
     demandDayIds,
     demandError,
     inProgress,
+    inProgressError: openOrders.error,
   };
 }

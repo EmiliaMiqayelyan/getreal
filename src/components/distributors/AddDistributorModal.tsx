@@ -97,6 +97,8 @@ export function AddDistributorModal({
 }: AddDistributorModalProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const uploadedFilesRef = useRef<Map<string, File>>(new Map());
+  /** blob: document URLs created here and not yet handed to onSave. */
+  const ownedBlobUrlsRef = useRef(new Set<string>());
   const isEdit = Boolean(distributor);
   useScrollLock(open);
 
@@ -197,6 +199,16 @@ export function AddDistributorModal({
     uploadedFilesRef.current.clear();
   }, [distributor, open]);
 
+  useEffect(() => {
+    if (!open) return;
+    // Revoke unsaved document URLs when the modal closes or unmounts.
+    const owned = ownedBlobUrlsRef.current;
+    return () => {
+      for (const url of owned) URL.revokeObjectURL(url);
+      owned.clear();
+    };
+  }, [open]);
+
   if (!open) return null;
 
   function toggleDay(day: string) {
@@ -287,6 +299,10 @@ export function AddDistributorModal({
       zip: zip.trim(),
     };
 
+    // Saved documents may still be shown by the parent; stop owning them.
+    for (const doc of docs) {
+      if (doc.url) ownedBlobUrlsRef.current.delete(doc.url);
+    }
     await onSave?.({
       id: distributor?.id ?? "",
       name: name.trim(),
@@ -837,13 +853,15 @@ export function AddDistributorModal({
                   setDocError("");
                   const id = uid();
                   uploadedFilesRef.current.set(id, file);
+                  const url = URL.createObjectURL(file);
+                  ownedBlobUrlsRef.current.add(url);
                   setDocs((current) => [
                     ...current,
                     {
                       id,
                       name: file.name,
                       size: formatFileSize(file.size),
-                      url: URL.createObjectURL(file),
+                      url,
                       file,
                     },
                   ]);
@@ -896,7 +914,8 @@ export function AddDistributorModal({
                         link.href = url;
                         link.download = doc.name;
                         link.click();
-                        URL.revokeObjectURL(url);
+                        // Revoking right after click() can cancel the download.
+                        window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
                       }}
                       className="text-[#8A8A8A] hover:text-[#111118]"
                     >
@@ -907,7 +926,7 @@ export function AddDistributorModal({
                       aria-label="Remove document"
                       onClick={() => {
                         uploadedFilesRef.current.delete(doc.id);
-                        if (doc.url?.startsWith("blob:")) {
+                        if (doc.url && ownedBlobUrlsRef.current.delete(doc.url)) {
                           URL.revokeObjectURL(doc.url);
                         }
                         setDocs((current) =>

@@ -70,8 +70,9 @@ function toOrderItemPayloads(
   }>,
   products: ProductForSale[],
   catalogItems: Item[] = [],
-): CreateOrderItemPayload[] {
+): { payloads: CreateOrderItemPayload[]; skipped: string[] } {
   const payloads: CreateOrderItemPayload[] = [];
+  const skipped: string[] = [];
   for (const line of lines) {
     if (line.productId && isUuid(line.productId)) {
       payloads.push({
@@ -82,20 +83,35 @@ function toOrderItemPayloads(
       continue;
     }
     const product = findProductForLine(line, products, catalogItems);
-    if (!product) continue;
+    if (!product) {
+      skipped.push(line.itemName);
+      continue;
+    }
     const productId = product.recordId && isUuid(product.recordId)
       ? product.recordId
       : isUuid(product.id)
         ? product.id
         : apiId(product);
-    if (!isUuid(productId)) continue;
+    if (!isUuid(productId)) {
+      skipped.push(line.itemName);
+      continue;
+    }
     payloads.push({
       productId,
       quantity: Math.max(0.01, Number(line.quantity) || 1),
       frequency: "one_time",
     });
   }
-  return payloads;
+  return { payloads, skipped };
+}
+
+/** Tell the user which lines were left out of a partially synced order. */
+function warnSkippedLines(skipped: string[]) {
+  if (skipped.length === 0) return;
+  toastFromApi(
+    `Order synced without ${skipped.length === 1 ? "this item" : "these items"} (no matching product for sale): ${skipped.join(", ")}.`,
+    "error",
+  );
 }
 
 function distributorRecordId(
@@ -169,7 +185,11 @@ export async function syncReviewGroupOrder(
     return null;
   }
 
-  const items = toOrderItemPayloads(group.items, products, catalogItems);
+  const { payloads: items, skipped } = toOrderItemPayloads(
+    group.items,
+    products,
+    catalogItems,
+  );
   if (items.length === 0) {
     toastFromApi(
       "Could not sync order: no matching products for sale were found.",
@@ -178,7 +198,13 @@ export async function syncReviewGroupOrder(
     return null;
   }
 
-  return postDistributorOrder({ distributorId, items, deliveryDate });
+  const created = await postDistributorOrder({
+    distributorId,
+    items,
+    deliveryDate,
+  });
+  if (created) warnSkippedLines(skipped);
+  return created;
 }
 
 /**
@@ -202,7 +228,11 @@ export async function syncManualDistributorOrder(
     return null;
   }
 
-  const items = toOrderItemPayloads(draft.items, products, catalogItems);
+  const { payloads: items, skipped } = toOrderItemPayloads(
+    draft.items,
+    products,
+    catalogItems,
+  );
   if (items.length === 0) {
     toastFromApi(
       "Could not sync order: add matching products for sale for these items first.",
@@ -211,9 +241,11 @@ export async function syncManualDistributorOrder(
     return null;
   }
 
-  return postDistributorOrder({
+  const created = await postDistributorOrder({
     distributorId,
     items,
     deliveryDate: draft.deliveryDateIso,
   });
+  if (created) warnSkippedLines(skipped);
+  return created;
 }

@@ -8,6 +8,7 @@ import type {
   ApiSource,
 } from "@/lib/api/types";
 import type { PackingSourceOption } from "@/types/packing";
+import { parseApiDate } from "@/utils/deliveryCalendar";
 
 export type PackingLineLookup = {
   productId?: string;
@@ -38,8 +39,8 @@ export type PackingCatalog = {
 
 function formatExpDate(value?: string | null) {
   if (!value?.trim()) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
+  const date = parseApiDate(value);
+  if (!date) return value;
   return date.toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",

@@ -170,6 +170,9 @@ export function CreateManualOrderFlow({
       dateYmd: deliveryDate,
       timeSlot,
     })) {
+      // The slot went stale while reviewing (e.g. it is now in the past):
+      // go back to the create step, where the delivery error is shown.
+      setStep("create");
       return;
     }
     setSaving(true);

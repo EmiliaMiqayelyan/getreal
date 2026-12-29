@@ -37,6 +37,7 @@ import type {
   AdminCustomerOrderStatus,
 } from "@/types/admin";
 import { cn } from "@/utils/cn";
+import { deliveryDateIdFromValue } from "@/utils/deliveryCalendar";
 import { isUuid } from "@/utils/entityIds";
 import { downloadCsvFile, exportFilename } from "@/utils/csvExport";
 import { resolveFullAddress } from "@/utils/format";
@@ -55,11 +56,12 @@ let standardOrdersPromise: Promise<ApiOrder[]> | null = null;
 function loadStandardOrders() {
   if (!standardOrdersPromise) {
     standardOrdersPromise = (async () => {
-      const open = await collectPaginated((page, limit) =>
-        ordersApi.list({ page, limit, type: "standard", fresh: true }),
-      );
-      const extras = await Promise.allSettled(
-        COMPLETED_ORDER_STATUSES.map((status) =>
+      // Start the open list and every completed-status list together.
+      const [openResult, ...extras] = await Promise.allSettled([
+        collectPaginated((page, limit) =>
+          ordersApi.list({ page, limit, type: "standard", fresh: true }),
+        ),
+        ...COMPLETED_ORDER_STATUSES.map((status) =>
           collectPaginated((page, limit) =>
             ordersApi.list({
               page,
@@ -70,11 +72,13 @@ function loadStandardOrders() {
             }),
           ),
         ),
-      );
+      ]);
+      // The open list is required; completed-status lists are best effort.
+      if (openResult.status === "rejected") throw openResult.reason;
       const seen = new Set<string>();
       const orders: ApiOrder[] = [];
       const groups = [
-        open,
+        openResult.value,
         ...extras.flatMap((result) =>
           result.status === "fulfilled" ? [result.value] : [],
         ),
@@ -94,11 +98,6 @@ function loadStandardOrders() {
     });
   }
   return standardOrdersPromise;
-}
-
-function isoDateOnly(value: string | null | undefined) {
-  const match = value?.trim().match(/^(\d{4}-\d{2}-\d{2})/);
-  return match?.[1] ?? "";
 }
 
 function formatOrderedAt(value: string) {
@@ -229,8 +228,9 @@ function mapApiOrderToCustomerOrder(
   return {
     id: orderModelId(order, `ORD-${index + 1}`),
     recordId: orderRecordId(order),
-    orderDate: isoDateOnly(created),
-    deliveryDate: isoDateOnly(order.deliveryDate),
+    // Local calendar day, matching the local time shown in `orderedAt`.
+    orderDate: deliveryDateIdFromValue(created),
+    deliveryDate: deliveryDateIdFromValue(order.deliveryDate),
     deliveryAddress: "",
     orderPrice:
       order.totalPrice != null ? centsToDollars(order.totalPrice) : 0,
@@ -463,9 +463,9 @@ function OrderDetailDrawer({
                 <div>Unit Price</div>
                 <div className="text-right">Total</div>
               </div>
-              {order.items.map((item) => (
+              {order.items.map((item, index) => (
                 <div
-                  key={`${order.id}-${item.itemName}`}
+                  key={`${order.id}-${index}-${item.itemName}`}
                   className={cn(
                     "grid min-h-[30px] grid-cols-[1.6fr_50px_minmax(108px,1fr)_72px] items-center gap-2 border-b border-[#E5E7EB] bg-white px-4 py-1 text-[12px] text-[#111118]",
                   )}
@@ -1012,9 +1012,13 @@ export default function CustomersPage() {
   );
   const [loadingMore, setLoadingMore] = useState(false);
   const [listExhausted, setListExhausted] = useState(false);
+  // Set when a "load more" request fails; pauses auto-loading so the sentinel
+  // does not skip ahead or loop. A later user scroll retries the same page.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [retryToken, setRetryToken] = useState(0);
   const loadLock = useRef(false);
   const listFetchGen = useRef(0);
-  const loadedOrderIds = useRef(new Set<string>());
+  const orderDetails = useRef(new Map<string, ApiOrder>());
   const loadedCustomerOrders = useRef(new Set<string>());
   const customersRef = useRef(customers);
   customersRef.current = customers;
@@ -1025,15 +1029,37 @@ export default function CustomersPage() {
     setSearchForPage(debouncedQuery);
     setPage(1);
     setListExhausted(false);
+    setLoadFailed(false);
     setExpandedId(null);
     setSelected(null);
     loadedCustomerOrders.current.clear();
     if (apiConfigured) setCustomers([]);
   }
 
+  // Refresh the shared standard-orders cache on mount and when search changes,
+  // not on every page fetch, so expanding a customer reuses it.
   useEffect(() => {
     if (!apiConfigured) return;
     standardOrdersPromise = null;
+  }, [apiConfigured, debouncedQuery]);
+
+  useEffect(() => {
+    if (!apiConfigured || !loadFailed) return;
+    const retry = () => {
+      setLoadFailed(false);
+      setRetryToken((current) => current + 1);
+    };
+    const events = ["wheel", "touchmove", "keydown"] as const;
+    for (const name of events) {
+      window.addEventListener(name, retry, { once: true, passive: true });
+    }
+    return () => {
+      for (const name of events) window.removeEventListener(name, retry);
+    };
+  }, [apiConfigured, loadFailed]);
+
+  useEffect(() => {
+    if (!apiConfigured) return;
     const fetchGen = ++listFetchGen.current;
     const append = page > 1;
     loadLock.current = true;
@@ -1077,6 +1103,7 @@ export default function CustomersPage() {
       .catch((error) => {
         if (fetchGen !== listFetchGen.current) return;
         notifyApiError(error, "Failed to load customers.");
+        if (append) setLoadFailed(true);
       })
       .finally(() => {
         if (fetchGen !== listFetchGen.current) return;
@@ -1084,7 +1111,7 @@ export default function CustomersPage() {
         setLoading(false);
         setLoadingMore(false);
       });
-  }, [apiConfigured, debouncedQuery, notifyApiError, page]);
+  }, [apiConfigured, debouncedQuery, notifyApiError, page, retryToken]);
 
   useEffect(() => {
     if (!apiConfigured || !expandedId) return;
@@ -1139,13 +1166,13 @@ export default function CustomersPage() {
     ) {
       return;
     }
-    if (loadedOrderIds.current.has(selectedOrderRecordId)) return;
+    if (orderDetails.current.has(selectedOrderRecordId)) return;
     let cancelled = false;
     void ordersApi
       .getById(selectedOrderRecordId)
       .then((order) => {
         if (cancelled) return;
-        loadedOrderIds.current.add(selectedOrderRecordId);
+        orderDetails.current.set(selectedOrderRecordId, order);
         setSelected((current) =>
           current && current.order.id === selectedOrderKey
             ? { ...current, order: applyOrderDetail(order, current.order) }
@@ -1185,12 +1212,28 @@ export default function CustomersPage() {
   );
   const visibleCustomers = apiConfigured ? filtered : localWindow.visible;
   const hasMore = apiConfigured
-    ? !listExhausted && customers.length < total
+    ? !listExhausted && !loadFailed && customers.length < total
     : localWindow.hasMore;
+
+  function openOrder(customer: AdminCustomer, order: AdminCustomerOrder) {
+    // Reuse detail fetched on an earlier open of this order.
+    const detail = order.recordId
+      ? orderDetails.current.get(order.recordId)
+      : undefined;
+    setSelected({
+      customer,
+      order: detail ? applyOrderDetail(detail, order) : order,
+    });
+  }
 
   function loadMoreCustomers() {
     if (apiConfigured) {
-      if (loadLock.current || listExhausted || customers.length >= total)
+      if (
+        loadLock.current ||
+        listExhausted ||
+        loadFailed ||
+        customers.length >= total
+      )
         return;
       loadLock.current = true;
       setPage((current) => current + 1);
@@ -1341,9 +1384,7 @@ export default function CustomersPage() {
                   onToggle={(id) =>
                     setExpandedId((current) => (current === id ? null : id))
                   }
-                  onViewOrder={(customer, order) =>
-                    setSelected({ customer, order })
-                  }
+                  onViewOrder={openOrder}
                 />
               </section>
 
@@ -1362,9 +1403,7 @@ export default function CustomersPage() {
                   onToggle={(id) =>
                     setExpandedId((current) => (current === id ? null : id))
                   }
-                  onViewOrder={(customer, order) =>
-                    setSelected({ customer, order })
-                  }
+                  onViewOrder={openOrder}
                 />
               </section>
 

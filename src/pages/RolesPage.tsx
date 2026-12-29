@@ -197,11 +197,14 @@ export default function RolesPage() {
   managedRolesRef.current = managedRoles;
   useScrollLock(modalOpen);
 
+  /** Latest flushQueuedSave, so unmount can send saves still waiting on a timer. */
+  const flushQueuedSaveRef = useRef<(userId: string) => void>(() => {});
+
   useEffect(() => {
     const queued = queuedSaves.current;
+    const flushRef = flushQueuedSaveRef;
     return () => {
-      for (const entry of queued.values()) clearTimeout(entry.timer);
-      queued.clear();
+      for (const userId of [...queued.keys()]) flushRef.current(userId);
     };
   }, []);
 
@@ -271,8 +274,11 @@ export default function RolesPage() {
         role,
         user.personalPermissions,
       );
+      // Only drop the draft this save sent; a newer click made while the
+      // request was in flight must stay visible until its own save lands.
       const clearDraft = () =>
         setDraftPermissions((current) => {
+          if (current[user.id] !== permissions) return current;
           const draft = { ...current };
           delete draft[user.id];
           return draft;
@@ -350,6 +356,7 @@ export default function RolesPage() {
     },
     [savePersonalPermissions],
   );
+  flushQueuedSaveRef.current = flushQueuedSave;
 
   const loadPersonalPermissions = useCallback(
     async (user: RoleUser) => {
@@ -438,6 +445,7 @@ export default function RolesPage() {
   }
 
   function openCreateModal() {
+    editRequestRef.current += 1;
     setDraft(emptyDraft());
     setFormErrors({});
     setModalOpen(true);
@@ -445,13 +453,15 @@ export default function RolesPage() {
 
   function openEditModal(user: RoleUser) {
     if (isUnassignedRoleRow(user)) {
+      editRequestRef.current += 1;
       setDraft({ ...emptyDraft(), type: user.type });
       setFormErrors({});
       setModalOpen(true);
       return;
     }
     const requestId = ++editRequestRef.current;
-    setDraft(toDraft(user));
+    const initial = toDraft(user);
+    setDraft(initial);
     setFormErrors({});
     setModalOpen(true);
     const pathId =
@@ -465,18 +475,27 @@ export default function RolesPage() {
       .getById(pathId)
       .then((remote) => {
         if (requestId !== editRequestRef.current) return;
+        // Only fill fields the user has not edited since the modal opened.
         setDraft((current) =>
           current.id === user.id
             ? {
                 ...current,
                 name:
-                  [remote.firstName, remote.lastName]
-                    .filter(Boolean)
-                    .join(" ") ||
-                  remote.name ||
-                  current.name,
-                email: remote.email || current.email,
-                phone: remote.phoneNumber || remote.phone || current.phone,
+                  current.name !== initial.name
+                    ? current.name
+                    : [remote.firstName, remote.lastName]
+                        .filter(Boolean)
+                        .join(" ") ||
+                      remote.name ||
+                      current.name,
+                email:
+                  current.email !== initial.email
+                    ? current.email
+                    : remote.email || current.email,
+                phone:
+                  current.phone !== initial.phone
+                    ? current.phone
+                    : remote.phoneNumber || remote.phone || current.phone,
               }
             : current,
         );

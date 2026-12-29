@@ -507,11 +507,18 @@ export default function ItemsPage() {
       const removedProductIds = new Set<string>();
       try {
         // Products reference the item without cascade, so they go first.
-        for (const product of linkedProducts) {
-          const productPathId = recordRef(product);
-          if (productPathId) await productsApi.remove(productPathId);
-          removedProductIds.add(product.id);
-        }
+        const results = await Promise.allSettled(
+          linkedProducts.map(async (product) => {
+            const productPathId = recordRef(product);
+            if (productPathId) await productsApi.remove(productPathId);
+            removedProductIds.add(product.id);
+          }),
+        );
+        const failed = results.find(
+          (result): result is PromiseRejectedResult =>
+            result.status === "rejected",
+        );
+        if (failed) throw failed.reason;
         await itemsApi.remove(itemPathId);
       } catch (error) {
         if (removedProductIds.size > 0) {
@@ -927,6 +934,11 @@ export default function ItemsPage() {
                 }
 
                 publishSavedItem(savedItem, editing);
+                if (!editing) {
+                  // The item now exists on the server; a retry after a failed
+                  // follow-up call must update it instead of POSTing a duplicate.
+                  setEditing(savedItem);
+                }
 
                 const itemRecordId = recordRef(savedItem);
                 if (!itemRecordId) {

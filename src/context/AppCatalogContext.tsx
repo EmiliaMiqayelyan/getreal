@@ -28,20 +28,21 @@ import type { ProductForSale } from "@/types/productForSale";
 import type { Source } from "@/types/source";
 import {
   attachDistributorIds,
+  createDistributorResolver,
   syncCatalogItemsForSources,
   syncCatalogProductsForItems,
   syncCatalogProductsForSources,
   syncDistributorReferences,
   syncDistributorsForSources,
-  withResolvedDistributor,
 } from "@/utils/distributorSync";
 import { nextDistributorId } from "@/utils/distributors";
-import { apiId, findByEntityRef, isUuid } from "@/utils/entityIds";
+import { apiId, isUuid } from "@/utils/entityIds";
 import {
   attachSourceIds,
   getSourceLocation,
+  indexByEntityRef,
+  indexByName,
   normalizeSourceDistributor,
-  resolveSourceId,
 } from "@/utils/sources";
 import {
   addSubcategoryToMap,
@@ -65,7 +66,10 @@ type AppCatalogContextValue = {
   categories: ApiCategory[];
   subcategoryRecords: CatalogSubcategory[];
   subcategoriesByCategory: SubcategoryMap;
-  /** Slices already loaded from the API during this session. */
+  /**
+   * Slices whose first load attempt has finished this session (successfully
+   * or not), so screens stop showing a loader. Failed slices are retried.
+   */
   loadedSlices: CatalogSlice[];
   /**
    * Load these catalog resources.
@@ -173,7 +177,10 @@ export function AppCatalogProvider({ children }: { children: ReactNode }) {
     CatalogSubcategory[]
   >(() => catalogRecordsFromMap(loadSubcategories()));
   const [loadedSlices, setLoadedSlices] = useState<CatalogSlice[]>([]);
+  /** Slices that actually loaded; failed slices are fetched again next time. */
   const loadedRef = useRef<Set<CatalogSlice>>(new Set());
+  /** Slices whose load attempt finished, loaded or failed. */
+  const settledRef = useRef<Set<CatalogSlice>>(new Set());
   /** Bumps on each local edit so an older catalog response cannot replace it. */
   const revisionRef = useRef(0);
   /** Bumps on each catalog load so only the latest response is applied. */
@@ -256,13 +263,23 @@ export function AppCatalogProvider({ children }: { children: ReactNode }) {
       setCatalog((current) => {
         const nextItems =
           typeof updater === "function" ? updater(current.items) : updater;
+        const resolveDistributor = createDistributorResolver(
+          current.distributors,
+        );
+        const findSource = indexByEntityRef(current.sources);
+        const sourcesByName = indexByName(current.sources);
         const items = nextItems.map((item) => {
-          const resolved = withResolvedDistributor(item, current.distributors);
-          const sourceId =
-            resolved.sourceId ?? resolveSourceId(resolved.source, current.sources);
+          const resolved = resolveDistributor(item);
+          let sourceId = resolved.sourceId;
+          if (sourceId == null) {
+            // Same as resolveSourceId(resolved.source, current.sources).
+            const normalized = resolved.source.trim();
+            const match = normalized ? sourcesByName.get(normalized) : undefined;
+            sourceId = match ? apiId(match) : undefined;
+          }
           const source = sourceId
-            ? findByEntityRef(current.sources, sourceId)
-            : current.sources.find((entry) => entry.name === resolved.source);
+            ? findSource(sourceId)
+            : sourcesByName.get(resolved.source);
 
           return {
             ...resolved,
@@ -283,9 +300,12 @@ export function AppCatalogProvider({ children }: { children: ReactNode }) {
       setCatalog((current) => {
         const nextSources =
           typeof updater === "function" ? updater(current.sources) : updater;
+        const resolveDistributor = createDistributorResolver(
+          current.distributors,
+        );
         const sources = nextSources.map((source) => {
           const resolved = normalizeSourceDistributor(
-            withResolvedDistributor(source, current.distributors),
+            resolveDistributor(source),
           );
           return {
             ...resolved,
@@ -333,11 +353,12 @@ export function AppCatalogProvider({ children }: { children: ReactNode }) {
           typeof updater === "function"
             ? updater(current.products)
             : updater;
+        const resolveDistributor = createDistributorResolver(
+          current.distributors,
+        );
         return {
           ...current,
-          products: nextProducts.map((product) =>
-            withResolvedDistributor(product, current.distributors),
-          ),
+          products: nextProducts.map((product) => resolveDistributor(product)),
         };
       });
     },
@@ -601,9 +622,12 @@ export function AppCatalogProvider({ children }: { children: ReactNode }) {
       // started before the latest edit and then apply that older list.
       let ownerId = ++loadSeqRef.current;
 
+      let loadedNow: readonly CatalogSlice[] = [];
+
       const applyResult = (
         result: Awaited<ReturnType<typeof loadCatalogSlices>>,
       ) => {
+        loadedNow = result.loaded;
         applyingRemoteRef.current = true;
         try {
           if (result.distributors) setDistributors(result.distributors);
@@ -626,9 +650,10 @@ export function AppCatalogProvider({ children }: { children: ReactNode }) {
       };
 
       const markLoaded = () => {
-        for (const slice of needed) loadedRef.current.add(slice);
+        for (const slice of loadedNow) loadedRef.current.add(slice);
+        for (const slice of needed) settledRef.current.add(slice);
         setLoadedSlices((current) => {
-          const next = [...loadedRef.current];
+          const next = [...settledRef.current];
           if (
             current.length === next.length &&
             next.every((slice) => current.includes(slice))
@@ -658,6 +683,10 @@ export function AppCatalogProvider({ children }: { children: ReactNode }) {
         }
 
         applyResult(result);
+      } catch (error) {
+        if (ownerId === loadSeqRef.current) {
+          showError(`Some data failed to load. ${formatApiError(error)}`);
+        }
       } finally {
         if (ownerId === loadSeqRef.current) markLoaded();
       }

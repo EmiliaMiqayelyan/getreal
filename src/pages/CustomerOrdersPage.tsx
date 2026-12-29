@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   Calendar,
@@ -55,6 +55,7 @@ import { downloadCsvFile, exportFilename } from "@/utils/csvExport";
 import {
   deliveryDateIdFromValue,
   isWednesdayDateId,
+  parseApiDate,
   parseDeliveryDateId,
   deliveryWeekId,
   shiftDateId,
@@ -122,6 +123,8 @@ type CompletedOrder = {
   zip: string;
   orderDate: string;
   delivered: string;
+  /** Epoch ms of `delivered`, used for the default newest-first order. */
+  deliveredAt?: number;
   items: number;
   total: number;
   day: string;
@@ -423,8 +426,8 @@ function applySavedOrder(
 
 
 function weekAndDay(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
+  const date = parseApiDate(value);
+  if (!date) {
     return { week: "N/A", day: value || "N/A" };
   }
   const start = new Date(date);
@@ -469,6 +472,7 @@ function mapApiOrderToCompleted(
     zip,
     orderDate: orderDateRaw ? formatOrderStamp(orderDateRaw) : "",
     delivered: deliveredRaw ? formatOrderStamp(deliveredRaw) : "",
+    deliveredAt: parseApiDate(deliveredRaw)?.getTime(),
     items: order.items?.length ?? 0,
     total: orderTotalDollars(order, lines),
     day: grouped.day,
@@ -530,6 +534,12 @@ function filterCompletedOrders(
     next = [...next].sort((a, b) => b.total - a.total);
   } else if (sortBy === "customer") {
     next = [...next].sort((a, b) => a.customer.localeCompare(b.customer));
+  } else {
+    // Default: newest delivery first, so week/day groups come out in date
+    // order rather than in the order the status lists were fetched.
+    next = [...next].sort(
+      (a, b) => (b.deliveredAt ?? 0) - (a.deliveredAt ?? 0),
+    );
   }
 
   return next;
@@ -1329,6 +1339,8 @@ export default function CustomerOrdersPage() {
     toDeliveryDateId(upcomingWednesday()),
   );
   const [search, setSearch] = useState("");
+  // Filtering runs over every loaded order; defer it so typing stays responsive.
+  const deferredSearch = useDeferredValue(search);
   const [statusFilter, setStatusFilter] = useState("");
   const [zipFilter, setZipFilter] = useState("");
   const [sortBy, setSortBy] = useState("");
@@ -1336,10 +1348,6 @@ export default function CustomerOrdersPage() {
   const [orderDetail, setOrderDetail] = useState<CustomerOrderRow | null>(null);
   const [orderItemsLoading, setOrderItemsLoading] = useState(false);
   const [calendarOpen, setCalendarOpen] = useState(false);
-  const [total, setTotal] = useState(0);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [listExhausted, setListExhausted] = useState(false);
-  const loadLock = useRef(false);
   const ordersEpochRef = useRef(0);
   const ordersRef = useRef(orders);
   ordersRef.current = orders;
@@ -1362,7 +1370,6 @@ export default function CustomerOrdersPage() {
   useEffect(() => {
     if (!apiConfigured) return;
     let cancelled = false;
-    loadLock.current = true;
     setLoading(true);
     const epoch = ordersEpochRef.current;
 
@@ -1380,8 +1387,6 @@ export default function CustomerOrdersPage() {
           mapApiOrderToActive(order, `API-CO-${index + 1}`),
         );
         setOrders(mapped);
-        setTotal(mapped.length);
-        setListExhausted(true);
       })
       .catch((error) => {
         if (cancelled) return;
@@ -1389,9 +1394,7 @@ export default function CustomerOrdersPage() {
       })
       .finally(() => {
         if (cancelled) return;
-        loadLock.current = false;
         setLoading(false);
-        setLoadingMore(false);
       });
 
     return () => {
@@ -1471,7 +1474,7 @@ export default function CustomerOrdersPage() {
     const counts = new Map<string, number>();
     for (const order of filterActiveOrders(
       ordersWithPacking,
-      search,
+      deferredSearch,
       statusFilter,
     )) {
       if (!order.deliveryDateId) continue;
@@ -1481,7 +1484,7 @@ export default function CustomerOrdersPage() {
       );
     }
     return counts;
-  }, [ordersWithPacking, search, statusFilter]);
+  }, [deferredSearch, ordersWithPacking, statusFilter]);
   const chipAnchorDateId =
     appliedDateId && isWednesdayDateId(appliedDateId)
       ? appliedDateId
@@ -1496,18 +1499,19 @@ export default function CustomerOrdersPage() {
     () =>
       filterActiveOrders(
         ordersWithPacking,
-        search,
+        deferredSearch,
         statusFilter,
         appliedDateId,
       ),
-    [apiConfigured, appliedDateId, ordersWithPacking, search, statusFilter],
+    [appliedDateId, deferredSearch, ordersWithPacking, statusFilter],
   );
 
+  // Window rows in both modes: API mode loads every order up front.
   const activeWindow = useLazyWindow(
     filteredActive,
-    `${search}|${statusFilter}|${appliedDateId}`,
+    `${deferredSearch}|${statusFilter}|${appliedDateId}`,
   );
-  const visibleActive = apiConfigured ? filteredActive : activeWindow.visible;
+  const visibleActive = activeWindow.visible;
 
   const completedForTable = useMemo(
     () => completedDataset(completedOrders, apiConfigured),
@@ -1515,18 +1519,22 @@ export default function CustomerOrdersPage() {
   );
 
   const filteredCompleted = useMemo(
-    () => filterCompletedOrders(completedForTable, search, zipFilter, sortBy),
-    [completedForTable, search, sortBy, zipFilter],
+    () =>
+      filterCompletedOrders(
+        completedForTable,
+        deferredSearch,
+        zipFilter,
+        sortBy,
+      ),
+    [completedForTable, deferredSearch, sortBy, zipFilter],
   );
 
   const completedWindow = useLazyWindow(
     filteredCompleted,
-    `${search}|${zipFilter}|${sortBy}`,
+    `${deferredSearch}|${zipFilter}|${sortBy}`,
   );
 
-  const visibleCompleted = apiConfigured
-    ? filteredCompleted
-    : completedWindow.visible;
+  const visibleCompleted = completedWindow.visible;
 
   const completedGroups = useMemo(() => {
     const weeks = new Map<string, Map<string, CompletedOrder[]>>();
@@ -1636,11 +1644,11 @@ export default function CustomerOrdersPage() {
         )
       : "You can only move to the next status.";
 
-  const ordersTotal = apiConfigured ? total : filteredActive.length;
-
-  const ordersHasMore =
-    apiConfigured && !listExhausted && orders.length < total;
-  const activeHasMore = apiConfigured ? ordersHasMore : activeWindow.hasMore;
+  // Unfiltered open orders (closed orders are never listed on this tab).
+  const ordersTotal = useMemo(
+    () => filterActiveOrders(ordersWithPacking, "", "").length,
+    [ordersWithPacking],
+  );
 
   useEffect(() => {
     if (!calendarOpen) return;
@@ -1652,7 +1660,11 @@ export default function CustomerOrdersPage() {
     }
 
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setCalendarOpen(false);
+      if (event.key === "Escape") {
+        // Close only this popover, not a dialog underneath it.
+        event.stopPropagation();
+        setCalendarOpen(false);
+      }
     }
 
     document.addEventListener("mousedown", onPointerDown);
@@ -1676,11 +1688,6 @@ export default function CustomerOrdersPage() {
 
   function shiftDeliveryDate(delta: number) {
     commitDeliveryDate(shiftDateId(chipAnchorDateId, delta * 7));
-  }
-
-  function loadMoreActive() {
-    if (apiConfigured) return;
-    activeWindow.loadMore();
   }
 
   const dateFilterActive = Boolean(appliedDateId);
@@ -1848,10 +1855,13 @@ export default function CustomerOrdersPage() {
                   );
 
                   // Zip / timeline status filters are applied in the UI only.
+                  // The date chip selects a whole Thu–Wed week bucket, which
+                  // the server's single-day `deliveryDate` filter cannot match.
                   const needsClientFilter =
                     request.scope === "filtered" &&
                     ((isCompleted && Boolean(zipFilter)) ||
-                      (!isCompleted && Boolean(statusFilter)));
+                      (!isCompleted &&
+                        Boolean(statusFilter || appliedDateId)));
 
                   if (apiConfigured && !needsClientFilter) {
                     await downloadListExport(
@@ -1861,11 +1871,6 @@ export default function CustomerOrdersPage() {
                         ...(isCompleted ? { active: false } : {}),
                         ...(request.scope === "filtered" && search.trim()
                           ? { search: search.trim() }
-                          : {}),
-                        ...(request.scope === "filtered" &&
-                        !isCompleted &&
-                        appliedDateId
-                          ? { deliveryDate: appliedDateId }
                           : {}),
                       },
                       request.format,
@@ -2248,21 +2253,18 @@ export default function CustomerOrdersPage() {
           <InfiniteScrollSentinel
             hasMore={
               activeTab === "Orders"
-                ? activeHasMore
-                : apiConfigured
-                  ? false
-                  : completedWindow.hasMore
+                ? activeWindow.hasMore
+                : completedWindow.hasMore
             }
-            loading={activeTab === "Orders" && loadingMore}
             loadedCount={
               activeTab === "Orders"
-                ? apiConfigured
-                  ? orders.length
-                  : activeWindow.loadedCount
+                ? activeWindow.loadedCount
                 : completedWindow.loadedCount
             }
             onLoadMore={
-              activeTab === "Orders" ? loadMoreActive : completedWindow.loadMore
+              activeTab === "Orders"
+                ? activeWindow.loadMore
+                : completedWindow.loadMore
             }
           />
         </div>

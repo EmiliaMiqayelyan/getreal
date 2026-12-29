@@ -19,14 +19,37 @@ export function toDeliveryDateId(date: Date) {
   return `${year}-${month}-${day}`;
 }
 
+/**
+ * `YYYY-MM-DD`, or the same day stored as midnight UTC (`2026-08-20T00:00:00.000Z`).
+ * Both mean a calendar day, not an instant: parsing them with `new Date()` lands on
+ * the previous day anywhere west of UTC.
+ */
+const CALENDAR_DAY_VALUE =
+  /^(\d{4}-\d{2}-\d{2})(?:T00:00(?::00(?:\.0+)?)?(?:Z|[+-]00:?00))?$/;
+
+/** The `YYYY-MM-DD` part when `value` is a calendar day (see above), else null. */
+export function calendarDayPart(value?: string | null): string | null {
+  const match = CALENDAR_DAY_VALUE.exec(value?.trim() ?? "");
+  return match ? match[1]! : null;
+}
+
+/**
+ * Parse an API date. Calendar days become local midnight of that day; real
+ * timestamps are parsed as instants. Returns null when unparseable.
+ */
+export function parseApiDate(value?: string | null): Date | null {
+  const trimmed = value?.trim();
+  if (!trimmed) return null;
+  const day = calendarDayPart(trimmed);
+  if (day) return parseDeliveryDateId(day);
+  const parsed = new Date(trimmed);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
 /** Calendar-day id for an API timestamp or `YYYY-MM-DD` value. Date-only strings stay on that day. */
 export function deliveryDateIdFromValue(value?: string | null) {
-  if (!value?.trim()) return "";
-  const trimmed = value.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
-  const parsed = new Date(trimmed);
-  if (Number.isNaN(parsed.getTime())) return "";
-  return toDeliveryDateId(parsed);
+  const parsed = parseApiDate(value);
+  return parsed ? toDeliveryDateId(parsed) : "";
 }
 
 export function parseDeliveryDateId(id: string) {
