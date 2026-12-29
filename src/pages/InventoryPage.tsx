@@ -1614,7 +1614,7 @@ export default function InventoryPage() {
     setLotEditSeedQty(lot.qty);
     setLotEditQty(lot.qty);
     setLotEditLocation(lot.location === "—" ? "" : lot.location);
-    setLotEditReason("");
+    setLotEditReason(lot.editReasons.at(-1)?.reason ?? "");
   }
 
   function openAddLot(sectionId: string, productId: string) {
@@ -1652,7 +1652,7 @@ export default function InventoryPage() {
       if (lotEditQty === lot.qty) return;
 
       if (lotEditQty <= 0) {
-        await removeLotFromInventory(true);
+        await removeLotFromInventory();
         return;
       }
 
@@ -1782,16 +1782,8 @@ export default function InventoryPage() {
     setLotEditTarget(null);
   }
 
-  async function removeLotFromInventory(skipConfirm = false) {
+  async function removeLotFromInventory() {
     if (!lotEditTarget || lotEditTarget.mode !== "edit" || !lotEditLot) return;
-    if (
-      !skipConfirm &&
-      !window.confirm(
-        `Remove this lot (${lotEditLot.qty} ${lotEditLot.unit}) from inventory?`,
-      )
-    ) {
-      return;
-    }
 
     if (liveInventory) {
       if (!isUuid(lotEditLot.recordId)) {
@@ -1805,6 +1797,7 @@ export default function InventoryPage() {
         setLotEditTarget(null);
       } catch (error) {
         notifyApiError(error, "Failed to remove inventory lot.");
+        throw error;
       } finally {
         setRemovingLot(false);
       }
