@@ -32,13 +32,12 @@ export function FormField({
       </Label>
       {children}
       {error ? (
-        <p className="mt-1 text-[11px] text-danger">{error}</p>
+        <p className="text-danger mt-1 text-[11px]">{error}</p>
       ) : helper ? (
-        <p className="mt-1 text-[11px] text-muted">{helper}</p>
+        <p className="text-muted mt-1 text-[11px]">{helper}</p>
       ) : null}
     </div>
   );
 }
 
-export const INVALID_FIELD_BORDER =
-  "border-danger focus:border-danger";
+export const INVALID_FIELD_BORDER = "border-danger focus:border-danger";

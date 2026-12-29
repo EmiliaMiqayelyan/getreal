@@ -57,7 +57,8 @@ export function DeliveryDateCalendar({
         visibleMonth.getMonth() <= minDate.getMonth()));
 
   const cells = useMemo(
-    () => getMonthGridCells(visibleMonth.getFullYear(), visibleMonth.getMonth()),
+    () =>
+      getMonthGridCells(visibleMonth.getFullYear(), visibleMonth.getMonth()),
     [visibleMonth],
   );
 
@@ -107,7 +108,9 @@ export function DeliveryDateCalendar({
         ))}
         {cells.map((day, index) => {
           if (!day) {
-            return <div key={`empty-${index}`} className="py-1.5" aria-hidden />;
+            return (
+              <div key={`empty-${index}`} className="py-1.5" aria-hidden />
+            );
           }
 
           const date = new Date(
@@ -123,8 +126,7 @@ export function DeliveryDateCalendar({
             (!deliveryWeekdays || isDeliveryWeekday(date, deliveryWeekdays));
           const dateId = toDeliveryDateId(date);
           const selected = dateId === selectedDateId;
-          const hasEvents =
-            !dateCounts || (dateCounts.get(dateId) ?? 0) > 0;
+          const hasEvents = !dateCounts || (dateCounts.get(dateId) ?? 0) > 0;
 
           if (!available || !hasEvents) {
             return (

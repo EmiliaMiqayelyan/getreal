@@ -42,17 +42,20 @@ export const productsApi = {
     if (params.distributorId) search.set("distributorId", params.distributorId);
     if (params.sourceId) search.set("sourceId", params.sourceId);
     const qs = search.toString();
-    return apiRequest<unknown>(`/products${qs ? `?${qs}` : ""}`).then((payload) =>
-      normalizeNamedList<ApiProduct>(payload, [
-        "products",
-        "items",
-        "data",
-        "results",
-      ]),
+    return apiRequest<unknown>(`/products${qs ? `?${qs}` : ""}`).then(
+      (payload) =>
+        normalizeNamedList<ApiProduct>(payload, [
+          "products",
+          "items",
+          "data",
+          "results",
+        ]),
     );
   },
 
-  listPage(params: ProductsListParams & { page?: number; limit?: number } = {}) {
+  listPage(
+    params: ProductsListParams & { page?: number; limit?: number } = {},
+  ) {
     const page = params.page ?? 1;
     const limit = params.limit ?? DEFAULT_PAGE_LIMIT;
     const search = new URLSearchParams();

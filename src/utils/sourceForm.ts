@@ -86,11 +86,11 @@ export function validateSourceForm(input: SourceFormInput): SourceFormErrors {
 export function hasSourceFormErrors(errors: SourceFormErrors) {
   return Boolean(
     errors.name ||
-      errors.street ||
-      errors.city ||
-      errors.state ||
-      errors.zip ||
-      errors.distributor,
+    errors.street ||
+    errors.city ||
+    errors.state ||
+    errors.zip ||
+    errors.distributor,
   );
 }
 

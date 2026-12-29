@@ -67,7 +67,9 @@ async function clearDistributorLinks(distributorRef: string) {
 
   await Promise.all([
     ...items
-      .filter((item) => item.id && item.distributorId && refs.has(item.distributorId))
+      .filter(
+        (item) => item.id && item.distributorId && refs.has(item.distributorId),
+      )
       .map((item) => {
         const id = item.id?.trim();
         if (!id || !isUuid(id)) return Promise.resolve();

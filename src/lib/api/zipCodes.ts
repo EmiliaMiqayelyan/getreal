@@ -50,10 +50,7 @@ export type CreateZipCodeResult = {
 function parseCreateResult(payload: unknown): CreateZipCodeResult {
   if (payload && typeof payload === "object") {
     const single = pickNamedEntity<ApiZipCode>(payload, "zipCode");
-    const list = normalizeNamedList<ApiZipCode>(payload, [
-      "zipCodes",
-      "codes",
-    ]);
+    const list = normalizeNamedList<ApiZipCode>(payload, ["zipCodes", "codes"]);
     if (single) {
       return { zipCode: single, zipCodes: list.length ? list : [single] };
     }
@@ -124,9 +121,8 @@ export const zipCodesApi = {
   },
 
   remove(idOrZipCode: string) {
-    return apiRequest<void>(
-      `/zip-codes/${encodeURIComponent(idOrZipCode)}`,
-      { method: "DELETE" },
-    );
+    return apiRequest<void>(`/zip-codes/${encodeURIComponent(idOrZipCode)}`, {
+      method: "DELETE",
+    });
   },
 };

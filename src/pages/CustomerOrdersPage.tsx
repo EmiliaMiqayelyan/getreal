@@ -1,4 +1,11 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import {
   Calendar,
@@ -232,8 +239,7 @@ function applyPackingHandoff(
       ...step,
       done: true,
       person: packing.packerName || step.person,
-      shortLabel:
-        packing.packerName?.split(" ")[0] || step.shortLabel,
+      shortLabel: packing.packerName?.split(" ")[0] || step.shortLabel,
       at: readyAt ? formatOrderStamp(readyAt) : step.at,
     };
   });
@@ -429,7 +435,9 @@ function applySavedOrder(
     ...order,
     status,
     paymentStatus:
-      mapped.paymentStatus !== "N/A" ? mapped.paymentStatus : order.paymentStatus,
+      mapped.paymentStatus !== "N/A"
+        ? mapped.paymentStatus
+        : order.paymentStatus,
     orderDate: mapped.orderDate || order.orderDate,
     deliveryDate: mapped.deliveryDate || order.deliveryDate,
     deliveryDateId: mapped.deliveryDateId || order.deliveryDateId,
@@ -451,7 +459,6 @@ function applySavedOrder(
     steps,
   };
 }
-
 
 function weekAndDay(value: string) {
   const date = parseApiDate(value);
@@ -478,7 +485,12 @@ function mapApiOrderToCompleted(
 ): CompletedOrder {
   const raw = order as ApiOrder & Record<string, unknown>;
   const customer = readOrderCustomer(order);
-  const address = [customer.address, customer.apt, customer.city, customer.state]
+  const address = [
+    customer.address,
+    customer.apt,
+    customer.city,
+    customer.state,
+  ]
     .filter(Boolean)
     .join(", ");
   const zip = customer.zip;
@@ -680,7 +692,9 @@ function HoverCard({
     return (
       <div className="w-[260px] rounded-[10px] border border-[#00000014] bg-white p-3 shadow-xl">
         <div className="text-[13px] font-semibold text-[#111118]">Ordered</div>
-        <div className="mt-1 text-[12px] text-[#18A34A]">{display(step.at)}</div>
+        <div className="mt-1 text-[12px] text-[#18A34A]">
+          {display(step.at)}
+        </div>
         <div className="mt-2 flex items-center gap-1.5 text-[12px] text-[#111118]">
           <span className="inline-flex size-4 items-center justify-center rounded-full bg-[#F57850] text-[9px] font-semibold text-white">
             {(step.person ?? order.customerName)[0]}
@@ -693,9 +707,7 @@ function HoverCard({
               key={`${order.id}-${itemIndex}`}
               className="grid grid-cols-[1fr_24px_56px] gap-2 text-[12px] text-[#111118]"
             >
-              <span className="truncate">
-                {item.name}
-              </span>
+              <span className="truncate">{item.name}</span>
               <span className="text-center text-[#8A8A8A]">{item.qty}</span>
               <span className="text-right font-medium">
                 {currency(item.qty * item.unitPrice)}
@@ -717,7 +729,9 @@ function HoverCard({
         <div className="text-[13px] font-semibold text-[#111118]">
           Cooler Pickup
         </div>
-        <div className="mt-1 text-[12px] text-[#18A34A]">{display(step.at)}</div>
+        <div className="mt-1 text-[12px] text-[#18A34A]">
+          {display(step.at)}
+        </div>
         <div className="mt-2 text-[12px]">
           <CoolerIds order={order} />
         </div>
@@ -762,7 +776,9 @@ function HoverCard({
             <div className="text-[11px] font-semibold tracking-[0.06em] text-[#2E2E2E] uppercase">
               Street Address
             </div>
-            <div className="mt-0.5 text-[#111118]">{display(order.address)}</div>
+            <div className="mt-0.5 text-[#111118]">
+              {display(order.address)}
+            </div>
           </div>
           <div>
             <div className="text-[11px] font-semibold tracking-[0.06em] text-[#2E2E2E] uppercase">
@@ -890,7 +906,10 @@ const STATUS_SUMMARY: Record<
 };
 
 function parseTemperatureInput(value: string) {
-  const trimmed = value.trim().replace(/°?\s*f$/i, "").trim();
+  const trimmed = value
+    .trim()
+    .replace(/°?\s*f$/i, "")
+    .trim();
   if (!trimmed) return undefined;
   const parsed = Number(trimmed);
   return Number.isFinite(parsed) ? parsed : undefined;
@@ -941,9 +960,7 @@ function StatusChangeDetails({
                 key={`${order.id}-${itemIndex}`}
                 className="grid grid-cols-[1fr_32px_72px] gap-2 text-[13px] text-[#111118]"
               >
-                <span className="truncate">
-                  {item.name}
-                </span>
+                <span className="truncate">{item.name}</span>
                 <span className="text-center text-[#8A8A8A]">{item.qty}</span>
                 <span className="text-right font-medium">
                   {currency(item.qty * item.unitPrice)}
@@ -1184,9 +1201,7 @@ function StatusChoiceButton({
         aria-disabled={!enabled}
         className={cn(
           "h-9 w-full truncate rounded-[8px] px-2 text-[13px] font-semibold",
-          tone === "secondary"
-            ? "bg-[#F2F2F2] text-[#111118]"
-            : "text-white",
+          tone === "secondary" ? "bg-[#F2F2F2] text-[#111118]" : "text-white",
           !enabled && "cursor-not-allowed opacity-50",
         )}
         style={tone === "primary" ? { background: ORANGE } : undefined}
@@ -1736,8 +1751,7 @@ export default function CustomerOrdersPage() {
     ordersWithPacking.find((order) => order.id === statusChange?.orderId) ??
     null;
   const statusMenuOrder =
-    ordersWithPacking.find((order) => order.id === statusMenu?.orderId) ??
-    null;
+    ordersWithPacking.find((order) => order.id === statusMenu?.orderId) ?? null;
   const statusMenuProgress = statusMenuOrder
     ? orderProgressIndex(statusMenuOrder.steps, statusMenuOrder.status)
     : -1;
@@ -1768,8 +1782,7 @@ export default function CustomerOrdersPage() {
   const showStatusMenuTemperature =
     Boolean(statusMenuOrder) && (nextIsDelivered || statusMenuProgress >= 3);
   const showStatusMenuReturnedBottles =
-    Boolean(statusMenuOrder) &&
-    (nextIsCoolerPickup || statusMenuProgress >= 4);
+    Boolean(statusMenuOrder) && (nextIsCoolerPickup || statusMenuProgress >= 4);
 
   // Unfiltered open orders (closed orders are never listed on this tab).
   const ordersTotal = useMemo(
@@ -1846,7 +1859,9 @@ export default function CustomerOrdersPage() {
     if (stepKey === "coolerPickup") {
       returnedBottles = parseReturnedBottlesInput(statusMenuReturnedBottles);
       if (returnedBottles === undefined) {
-        setStatusMenuReturnedBottlesError("Enter how many bottles were returned.");
+        setStatusMenuReturnedBottlesError(
+          "Enter how many bottles were returned.",
+        );
         return;
       }
     }
@@ -2034,8 +2049,7 @@ export default function CustomerOrdersPage() {
                   const needsClientFilter =
                     request.scope === "filtered" &&
                     ((isCompleted && Boolean(zipFilter)) ||
-                      (!isCompleted &&
-                        Boolean(statusFilter || appliedDateId)));
+                      (!isCompleted && Boolean(statusFilter || appliedDateId)));
 
                   if (apiConfigured && !needsClientFilter) {
                     await downloadListExport(
@@ -2155,9 +2169,7 @@ export default function CustomerOrdersPage() {
                           count={chip.count}
                           active={active}
                           onClick={() =>
-                            commitDeliveryDate(
-                              active ? "" : chip.id,
-                            )
+                            commitDeliveryDate(active ? "" : chip.id)
                           }
                         />
                       </span>
@@ -2172,7 +2184,8 @@ export default function CustomerOrdersPage() {
                   <DateNavButton
                     aria-label="Previous dates"
                     disabled={
-                      chipAnchorDateId <= earliestCarouselChipId(chipAnchorDateId)
+                      chipAnchorDateId <=
+                      earliestCarouselChipId(chipAnchorDateId)
                     }
                     onClick={() => shiftDeliveryDate(-1)}
                   >
@@ -2399,11 +2412,15 @@ export default function CustomerOrdersPage() {
                               role={canViewDetails ? "button" : undefined}
                               tabIndex={canViewDetails ? 0 : undefined}
                               onClick={() => {
-                                if (canViewDetails) setSelectedOrderId(order.id);
+                                if (canViewDetails)
+                                  setSelectedOrderId(order.id);
                               }}
                               onKeyDown={(event) => {
                                 if (!canViewDetails) return;
-                                if (event.key === "Enter" || event.key === " ") {
+                                if (
+                                  event.key === "Enter" ||
+                                  event.key === " "
+                                ) {
                                   event.preventDefault();
                                   setSelectedOrderId(order.id);
                                 }
@@ -2455,7 +2472,9 @@ export default function CustomerOrdersPage() {
               activeTab === "Orders" ? activeWindow.page : completedWindow.page
             }
             total={
-              activeTab === "Orders" ? activeWindow.total : completedWindow.total
+              activeTab === "Orders"
+                ? activeWindow.total
+                : completedWindow.total
             }
             pageSize={
               activeTab === "Orders"
@@ -2499,10 +2518,7 @@ export default function CustomerOrdersPage() {
                         hint={previousHint}
                         tone="secondary"
                         onPick={() =>
-                          openStatusChange(
-                            statusMenu.orderId,
-                            previousStep.key,
-                          )
+                          openStatusChange(statusMenu.orderId, previousStep.key)
                         }
                       />
                     </div>
@@ -2563,7 +2579,7 @@ export default function CustomerOrdersPage() {
                       )}
                     </div>
                     {statusMenuTemperatureError ? (
-                      <p className="mt-1 text-right text-[11px] text-danger">
+                      <p className="text-danger mt-1 text-right text-[11px]">
                         {statusMenuTemperatureError}
                       </p>
                     ) : null}
@@ -2610,8 +2626,9 @@ export default function CustomerOrdersPage() {
                       <p className="mt-1 text-[11px] text-[#8A8A8A]">
                         ${BOTTLE_CREDIT_DOLLARS.toFixed(2)} credit per bottle on
                         the next order
-                        {parseReturnedBottlesInput(statusMenuReturnedBottles) !==
-                        undefined
+                        {parseReturnedBottlesInput(
+                          statusMenuReturnedBottles,
+                        ) !== undefined
                           ? ` · ${currency(
                               (parseReturnedBottlesInput(
                                 statusMenuReturnedBottles,
@@ -2621,7 +2638,7 @@ export default function CustomerOrdersPage() {
                       </p>
                     ) : null}
                     {statusMenuReturnedBottlesError ? (
-                      <p className="mt-1 text-right text-[11px] text-danger">
+                      <p className="text-danger mt-1 text-right text-[11px]">
                         {statusMenuReturnedBottlesError}
                       </p>
                     ) : null}
@@ -2645,7 +2662,6 @@ export default function CustomerOrdersPage() {
           }}
           onConfirm={() => void confirmStatusChange()}
         />
-
       </div>
 
       {selectedOrder ? (

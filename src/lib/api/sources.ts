@@ -64,8 +64,7 @@ export const sourcesApi = {
   getById(id: string) {
     return apiRequest<unknown>(`/sources/${id}`).then(
       (payload) =>
-        pickNamedEntity<ApiSource>(payload, "source") ??
-        (payload as ApiSource),
+        pickNamedEntity<ApiSource>(payload, "source") ?? (payload as ApiSource),
     );
   },
 
@@ -75,8 +74,7 @@ export const sourcesApi = {
       body: JSON.stringify(body),
     }).then(
       (payload) =>
-        pickNamedEntity<ApiSource>(payload, "source") ??
-        (payload as ApiSource),
+        pickNamedEntity<ApiSource>(payload, "source") ?? (payload as ApiSource),
     );
   },
 
@@ -86,8 +84,7 @@ export const sourcesApi = {
       body: JSON.stringify(body),
     }).then(
       (payload) =>
-        pickNamedEntity<ApiSource>(payload, "source") ??
-        (payload as ApiSource),
+        pickNamedEntity<ApiSource>(payload, "source") ?? (payload as ApiSource),
     );
   },
 

@@ -104,7 +104,8 @@ function slug(name: string) {
 }
 
 function categoryLocations(category: string) {
-  if (category === "Fruits") return ["Dry Shelf 1", "Dry Shelf 2", "Dry Shelf 3"];
+  if (category === "Fruits")
+    return ["Dry Shelf 1", "Dry Shelf 2", "Dry Shelf 3"];
   if (category === "Vegetables") {
     return ["Fridge 1", "Fridge 2", "Fridge 3"];
   }

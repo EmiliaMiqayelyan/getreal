@@ -1373,7 +1373,9 @@ export default function ProductOrdersPage() {
           // Partial send: keep what was created on the open order (so a retry
           // does not send it twice) and refresh the lists.
           if (sentNow.length === 0) return;
-          const sentKeys = new Set(sentNow.map((group) => reviewGroupKey(group)));
+          const sentKeys = new Set(
+            sentNow.map((group) => reviewGroupKey(group)),
+          );
           const recordSent = (current: DemandOrder[]) =>
             current.map((order) =>
               order.id !== parent.id

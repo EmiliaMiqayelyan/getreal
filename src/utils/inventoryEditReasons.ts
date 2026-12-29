@@ -17,7 +17,8 @@ function readText(record: Record<string, unknown>, keys: string[]) {
   for (const key of keys) {
     const value = record[key];
     if (typeof value === "string" && value.trim()) return value.trim();
-    if (typeof value === "number" && Number.isFinite(value)) return String(value);
+    if (typeof value === "number" && Number.isFinite(value))
+      return String(value);
   }
   return "";
 }
@@ -29,7 +30,9 @@ function readNestedName(value: unknown) {
   return readText(record, ["name", "fullName", "displayName", "email"]);
 }
 
-export function parseInventoryEditReasons(value: unknown): InventoryEditReason[] {
+export function parseInventoryEditReasons(
+  value: unknown,
+): InventoryEditReason[] {
   if (!Array.isArray(value)) return [];
   const reasons: InventoryEditReason[] = [];
   for (const entry of value) {

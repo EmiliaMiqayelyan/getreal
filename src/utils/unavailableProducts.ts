@@ -81,9 +81,7 @@ export function revalidateCustomerCart(
     const quantity = availability
       ? clampCustomerOrderQuantity(line.quantity, availability)
       : line.quantity;
-    activeLines.push(
-      quantity === line.quantity ? line : { ...line, quantity },
-    );
+    activeLines.push(quantity === line.quantity ? line : { ...line, quantity });
   }
 
   let notice: string | null = null;
@@ -100,8 +98,5 @@ export function revalidateCustomerCart(
 }
 
 export function cartCheckoutSubtotal(lines: CartLineInput[]) {
-  return lines.reduce(
-    (sum, line) => sum + line.quantity * line.unitPrice,
-    0,
-  );
+  return lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);
 }

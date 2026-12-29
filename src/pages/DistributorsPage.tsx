@@ -766,80 +766,77 @@ export default function DistributorsPage() {
         onClose={closeModal}
         onRemove={canDelete ? handleRemoveDistributor : undefined}
         onSave={async (distributor) => {
-            editRequestRef.current += 1;
-            if (isApiConfigured()) {
-              try {
-                const documents = await resolveDistributorDocuments(
-                  distributor.documents ?? [],
-                );
-                const withDocs = {
-                  ...distributor,
-                  documents,
-                  docs: documents.length ? String(documents.length) : null,
-                };
-                const payload = toCreateDistributorPayload(withDocs);
-                if (editing) {
-                  const pathId = recordRef(editing);
-                  if (!pathId) {
-                    throw new Error(
-                      "This distributor is not linked to a server record. Reload the page and try again.",
-                    );
-                  }
-                  const updated = await distributorsApi.update(
-                    pathId,
-                    payload,
-                  );
-                  const mapped = mapApiDistributorToDistributor(updated, 0);
-                  saveDistributor(
-                    {
-                      ...withDocs,
-                      id: editing.id,
-                      recordId: mapped.recordId ?? editing.recordId,
-                      documents: withDocs.documents.length
-                        ? withDocs.documents
-                        : mapped.documents,
-                    },
-                    "update",
-                    editing,
-                  );
-                } else {
-                  const created = await distributorsApi.create(payload);
-                  const mapped = mapApiDistributorToDistributor(created, 0);
-                  saveDistributor(
-                    {
-                      ...withDocs,
-                      id: mapped.id || withDocs.id,
-                      recordId: mapped.recordId,
-                      documents: withDocs.documents.length
-                        ? withDocs.documents
-                        : mapped.documents,
-                    },
-                    "create",
+          editRequestRef.current += 1;
+          if (isApiConfigured()) {
+            try {
+              const documents = await resolveDistributorDocuments(
+                distributor.documents ?? [],
+              );
+              const withDocs = {
+                ...distributor,
+                documents,
+                docs: documents.length ? String(documents.length) : null,
+              };
+              const payload = toCreateDistributorPayload(withDocs);
+              if (editing) {
+                const pathId = recordRef(editing);
+                if (!pathId) {
+                  throw new Error(
+                    "This distributor is not linked to a server record. Reload the page and try again.",
                   );
                 }
-                showSuccess(
-                  editing ? "Distributor updated." : "Distributor created.",
+                const updated = await distributorsApi.update(pathId, payload);
+                const mapped = mapApiDistributorToDistributor(updated, 0);
+                saveDistributor(
+                  {
+                    ...withDocs,
+                    id: editing.id,
+                    recordId: mapped.recordId ?? editing.recordId,
+                    documents: withDocs.documents.length
+                      ? withDocs.documents
+                      : mapped.documents,
+                  },
+                  "update",
+                  editing,
                 );
-                closeModal();
-                setReloadKey((current) => current + 1);
-                return;
-              } catch (error) {
-                notifyApiError(error, "Failed to save distributor.");
-                throw error;
+              } else {
+                const created = await distributorsApi.create(payload);
+                const mapped = mapApiDistributorToDistributor(created, 0);
+                saveDistributor(
+                  {
+                    ...withDocs,
+                    id: mapped.id || withDocs.id,
+                    recordId: mapped.recordId,
+                    documents: withDocs.documents.length
+                      ? withDocs.documents
+                      : mapped.documents,
+                  },
+                  "create",
+                );
               }
-            }
-
-            if (editing) {
-              saveDistributor(
-                { ...distributor, id: editing.id },
-                "update",
-                editing,
+              showSuccess(
+                editing ? "Distributor updated." : "Distributor created.",
               );
-            } else {
-              const id = nextDistributorId(catalogRows);
-              saveDistributor({ ...distributor, id }, "create");
+              closeModal();
+              setReloadKey((current) => current + 1);
+              return;
+            } catch (error) {
+              notifyApiError(error, "Failed to save distributor.");
+              throw error;
             }
-            closeModal();
+          }
+
+          if (editing) {
+            saveDistributor(
+              { ...distributor, id: editing.id },
+              "update",
+              editing,
+            );
+          } else {
+            const id = nextDistributorId(catalogRows);
+            saveDistributor({ ...distributor, id }, "create");
+          }
+          closeModal();
         }}
       />
     </div>

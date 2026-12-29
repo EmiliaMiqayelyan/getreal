@@ -67,10 +67,7 @@ export type ApiDeliveryGroup = {
 };
 
 export type ReceivingRejectReason =
-  | "Wrong Item"
-  | "Damaged"
-  | "Not Fresh"
-  | "Missing Exp Date";
+  "Wrong Item" | "Damaged" | "Not Fresh" | "Missing Exp Date";
 
 export type ValidateDeliveryItem = {
   productId: string;
@@ -135,7 +132,9 @@ export const receivingApi = {
         items: items.map((item) => ({
           productId: item.productId,
           status: item.status,
-          ...(item.expirationDate ? { expirationDate: item.expirationDate } : {}),
+          ...(item.expirationDate
+            ? { expirationDate: item.expirationDate }
+            : {}),
           ...(item.reasons?.length ? { reasons: item.reasons } : {}),
           ...(item.evidenceUrls?.length
             ? { evidenceUrls: item.evidenceUrls.slice(0, 3) }

@@ -67,9 +67,7 @@ function SourcePhoto({
     <div
       className={cn(
         "flex shrink-0 items-center justify-center overflow-hidden bg-[#F3F3F1]",
-        compact
-          ? "size-14 rounded-[10px]"
-          : "h-[46px] w-[67px] rounded-[8px]",
+        compact ? "size-14 rounded-[10px]" : "h-[46px] w-[67px] rounded-[8px]",
       )}
     >
       {logoUrl ? (
@@ -127,11 +125,7 @@ export default function SourcePage() {
   const isMdUp = useIsMdUp();
 
   const apiConfigured = isApiConfigured();
-  const {
-    sources: catalogRows,
-    distributors,
-    setSources,
-  } = useAppCatalog();
+  const { sources: catalogRows, distributors, setSources } = useAppCatalog();
   const { ready: catalogReady } = useCatalogSlice(
     apiConfigured ? ["distributors"] : ["sources", "distributors"],
   );
@@ -194,13 +188,7 @@ export default function SourcePage() {
         location: locationFilter,
         distributor: clientPaged ? distributorFilter : "",
       }),
-    [
-      clientPaged,
-      distributorFilter,
-      locationFilter,
-      query,
-      rows,
-    ],
+    [clientPaged, distributorFilter, locationFilter, query, rows],
   );
 
   const listWindow = usePagedList(
@@ -553,79 +541,77 @@ export default function SourcePage() {
         onClose={closeModal}
         onRemove={canRemove ? handleRemoveSource : undefined}
         onSave={async (source) => {
-            editRequestRef.current += 1;
-            if (isApiConfigured()) {
-              if (!source.distributorId) {
-                notifyApiError(
-                  new Error(
-                    "Select a distributor before saving to the server.",
+          editRequestRef.current += 1;
+          if (isApiConfigured()) {
+            if (!source.distributorId) {
+              notifyApiError(
+                new Error("Select a distributor before saving to the server."),
+              );
+              return;
+            }
+            try {
+              const payload = toCreateSourcePayload(source, distributors);
+              if (editing) {
+                const pathId = recordRef(editing);
+                if (!pathId) {
+                  throw new Error(
+                    "This source is not linked to a server record. Reload the page and try again.",
+                  );
+                }
+                const updated = await sourcesApi.update(pathId, payload);
+                const mapped = mapApiSourceToSource(
+                  updated,
+                  0,
+                  new Map([[source.distributorId, source.distributor]]),
+                );
+                setSources((current) =>
+                  current.map((row) =>
+                    row.id === editing.id
+                      ? {
+                          ...source,
+                          id: editing.id,
+                          recordId: mapped.recordId ?? editing.recordId,
+                          logoUrl: mapped.logoUrl || source.logoUrl,
+                        }
+                      : row,
                   ),
                 );
-                return;
-              }
-              try {
-                const payload = toCreateSourcePayload(source, distributors);
-                if (editing) {
-                  const pathId = recordRef(editing);
-                  if (!pathId) {
-                    throw new Error(
-                      "This source is not linked to a server record. Reload the page and try again.",
-                    );
-                  }
-                  const updated = await sourcesApi.update(pathId, payload);
-                  const mapped = mapApiSourceToSource(
-                    updated,
-                    0,
-                    new Map([[source.distributorId, source.distributor]]),
-                  );
-                  setSources((current) =>
-                    current.map((row) =>
-                      row.id === editing.id
-                        ? {
-                            ...source,
-                            id: editing.id,
-                            recordId: mapped.recordId ?? editing.recordId,
-                            logoUrl: mapped.logoUrl || source.logoUrl,
-                          }
-                        : row,
-                    ),
-                  );
-                } else {
-                  const created = await sourcesApi.create(payload);
-                  const mapped = mapApiSourceToSource(
-                    created,
-                    0,
-                    new Map([[source.distributorId, source.distributor]]),
-                  );
-                  setSources((current) => [
-                    {
-                      ...source,
-                      id: mapped.id || source.id,
-                      recordId: mapped.recordId,
-                      logoUrl: mapped.logoUrl || source.logoUrl,
-                    },
-                    ...current,
-                  ]);
-                }
-                showSuccess(editing ? "Source updated." : "Source created.");
-                closeModal();
-                setReloadKey((current) => current + 1);
-                return;
-              } catch (error) {
-                notifyApiError(error, "Failed to save source.");
-                return;
-              }
-            }
-
-            setSources((current) => {
-              if (editing) {
-                return current.map((row) =>
-                  row.id === editing.id ? { ...source, id: editing.id } : row,
+              } else {
+                const created = await sourcesApi.create(payload);
+                const mapped = mapApiSourceToSource(
+                  created,
+                  0,
+                  new Map([[source.distributorId, source.distributor]]),
                 );
+                setSources((current) => [
+                  {
+                    ...source,
+                    id: mapped.id || source.id,
+                    recordId: mapped.recordId,
+                    logoUrl: mapped.logoUrl || source.logoUrl,
+                  },
+                  ...current,
+                ]);
               }
-              return [{ ...source, id: nextSourceId(current) }, ...current];
-            });
-            closeModal();
+              showSuccess(editing ? "Source updated." : "Source created.");
+              closeModal();
+              setReloadKey((current) => current + 1);
+              return;
+            } catch (error) {
+              notifyApiError(error, "Failed to save source.");
+              return;
+            }
+          }
+
+          setSources((current) => {
+            if (editing) {
+              return current.map((row) =>
+                row.id === editing.id ? { ...source, id: editing.id } : row,
+              );
+            }
+            return [{ ...source, id: nextSourceId(current) }, ...current];
+          });
+          closeModal();
         }}
       />
     </div>

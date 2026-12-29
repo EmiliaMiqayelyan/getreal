@@ -38,11 +38,13 @@ export function getApiFieldErrors(error: unknown): ApiFieldErrors {
   if (Array.isArray(errors)) {
     for (const entry of errors) {
       if (!entry || typeof entry !== "object") continue;
-      const record = entry as { field?: unknown; message?: unknown; path?: unknown };
+      const record = entry as {
+        field?: unknown;
+        message?: unknown;
+        path?: unknown;
+      };
       const field =
-        firstString(record.field) ||
-        firstString(record.path) ||
-        "form";
+        firstString(record.field) || firstString(record.path) || "form";
       const message = firstString(record.message);
       if (field && message && !result[field]) result[field] = message;
     }
@@ -50,7 +52,9 @@ export function getApiFieldErrors(error: unknown): ApiFieldErrors {
   }
 
   if (errors && typeof errors === "object") {
-    for (const [field, value] of Object.entries(errors as Record<string, unknown>)) {
+    for (const [field, value] of Object.entries(
+      errors as Record<string, unknown>,
+    )) {
       const message = firstString(value);
       if (message) result[field] = message;
     }
@@ -61,7 +65,8 @@ export function getApiFieldErrors(error: unknown): ApiFieldErrors {
 
 function statusFallback(status: number): string {
   if (status === 0) return "Unable to reach the server. Check your connection.";
-  if (status === 400) return "Invalid request. Please check the form and try again.";
+  if (status === 400)
+    return "Invalid request. Please check the form and try again.";
   if (status === 401) return "Your session expired. Please sign in again.";
   if (status === 403) return "You do not have permission to do that.";
   if (status === 404) return "The requested resource was not found.";
@@ -134,7 +139,11 @@ export function humanizeConstraintError(message: string): string | null {
     return "This record already exists. Use a different value and try again.";
   }
 
-  if (/violates .* constraint|foreign key|relation ["'].*["'] does not exist/i.test(text)) {
+  if (
+    /violates .* constraint|foreign key|relation ["'].*["'] does not exist/i.test(
+      text,
+    )
+  ) {
     return "This action conflicts with related data. Check linked records and try again.";
   }
 
@@ -154,11 +163,13 @@ export function formatApiError(
 ): string {
   if (error instanceof ApiError) {
     const fieldErrors = getApiFieldErrors(error);
-    const fieldMessages = Object.entries(fieldErrors).map(([field, message]) => {
-      const readable = toUserMessage(message);
-      if (field === "form" || field === "body") return readable;
-      return `${field}: ${readable}`;
-    });
+    const fieldMessages = Object.entries(fieldErrors).map(
+      ([field, message]) => {
+        const readable = toUserMessage(message);
+        if (field === "form" || field === "body") return readable;
+        return `${field}: ${readable}`;
+      },
+    );
 
     if (fieldMessages.length === 1) return fieldMessages[0]!;
     if (fieldMessages.length > 1) {

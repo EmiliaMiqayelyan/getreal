@@ -3,10 +3,7 @@ import { Upload, X } from "lucide-react";
 
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import {
-  FormField,
-  INVALID_FIELD_BORDER,
-} from "@/components/ui/FormField";
+import { FormField, INVALID_FIELD_BORDER } from "@/components/ui/FormField";
 import { IconButton } from "@/components/ui/IconButton";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
@@ -411,7 +408,11 @@ export function AddSourceModal({
                 </FormField>
               </div>
 
-              <FormField label="Distributor" error={errors.distributor} required>
+              <FormField
+                label="Distributor"
+                error={errors.distributor}
+                required
+              >
                 <div data-field="distributor">
                   <Select
                     value={distributor}
@@ -488,7 +489,9 @@ export function AddSourceModal({
                     alt={logoName || "Source image"}
                     className="max-h-[120px] max-w-full object-contain"
                     onError={() =>
-                      rejectImage("This image could not be loaded and was removed.")
+                      rejectImage(
+                        "This image could not be loaded and was removed.",
+                      )
                     }
                   />
                 </div>
@@ -526,7 +529,7 @@ export function AddSourceModal({
               onChange={(event) => setDescription(event.target.value)}
               placeholder="Write your notes here..."
               rows={5}
-              className="min-h-[120px] max-h-[320px] w-full resize-y overflow-y-auto rounded-[8px] border border-[#00000014] px-3 py-2.5 text-[13px] leading-relaxed text-[#111118] outline-none placeholder:text-[#A9A9A9]"
+              className="max-h-[320px] min-h-[120px] w-full resize-y overflow-y-auto rounded-[8px] border border-[#00000014] px-3 py-2.5 text-[13px] leading-relaxed text-[#111118] outline-none placeholder:text-[#A9A9A9]"
             />
           </section>
         </div>

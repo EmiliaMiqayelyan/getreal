@@ -46,7 +46,7 @@ export function Tabs({
         embedded
           ? "h-7 items-end gap-3 overflow-visible bg-transparent"
           : cn(
-              "w-full overflow-x-auto overflow-y-hidden border-b border-border bg-white px-4 md:px-7",
+              "border-border w-full overflow-x-auto overflow-y-hidden border-b bg-white px-4 md:px-7",
               heightClass,
             ),
         !embedded && (centered ? "justify-center" : "justify-start"),

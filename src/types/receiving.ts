@@ -1,10 +1,7 @@
 export type ReceivingLineStatus = "accepted" | "rejected";
 
 export type ReceivingRejectReason =
-  | "Wrong Item"
-  | "Damaged"
-  | "Not Fresh"
-  | "Missing Exp Date";
+  "Wrong Item" | "Damaged" | "Not Fresh" | "Missing Exp Date";
 
 export type ReceivingHandoffLine = {
   lineId: string;

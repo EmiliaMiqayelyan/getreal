@@ -136,9 +136,7 @@ export function categoryNamesFromCatalog(
   const defaults = [...ITEM_CATEGORIES];
   if (!saved.length) return defaults;
   const savedOrder = saved.filter((name) =>
-    defaults.some(
-      (entry) => entry.toLowerCase() === name.trim().toLowerCase(),
-    ),
+    defaults.some((entry) => entry.toLowerCase() === name.trim().toLowerCase()),
   );
   const rest = defaults.filter(
     (entry) =>

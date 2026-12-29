@@ -24,8 +24,8 @@ function NoPageAccess() {
         No pages available
       </h1>
       <p className="max-w-sm text-[13px] leading-relaxed text-[#6B6B6B]">
-        Your account does not have access to any pages. Ask an administrator
-        to update your role.
+        Your account does not have access to any pages. Ask an administrator to
+        update your role.
       </p>
       <Button
         variant="dark"
@@ -90,7 +90,10 @@ export function AdminShell({ children }: AdminShellProps) {
   }, [navOpen]);
 
   const fallback =
-    !allowed && home && home !== pathname && canAccessPath(sessionPermissions, home)
+    !allowed &&
+    home &&
+    home !== pathname &&
+    canAccessPath(sessionPermissions, home)
       ? home
       : null;
 

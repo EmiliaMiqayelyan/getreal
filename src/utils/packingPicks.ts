@@ -24,7 +24,10 @@ export function pickTotal(picks: readonly PackingPick[]) {
   return picks.reduce((sum, pick) => sum + pick.quantity, 0);
 }
 
-export function samePicks(left: readonly PackingPick[], right: readonly PackingPick[]) {
+export function samePicks(
+  left: readonly PackingPick[],
+  right: readonly PackingPick[],
+) {
   if (left.length !== right.length) return false;
   const sortById = (picks: readonly PackingPick[]) =>
     [...picks].sort((a, b) =>
@@ -102,7 +105,8 @@ export function packingLineSummary(item: PackingLine): PackingLineSummary {
   const first = options[0]!;
   const sameSource = options.every(
     (option) =>
-      option.distributor === first.distributor && option.source === first.source,
+      option.distributor === first.distributor &&
+      option.source === first.source,
   );
   const source =
     options.length === 1 || sameSource

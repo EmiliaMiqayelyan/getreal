@@ -313,9 +313,7 @@ function scheduleFromParts(
   }
   return {
     scheduleDelay:
-      dayCount * MINUTES_PER_DAY +
-      hourCount * MINUTES_PER_HOUR +
-      minuteCount,
+      dayCount * MINUTES_PER_DAY + hourCount * MINUTES_PER_HOUR + minuteCount,
     scheduleUnit: "minutes",
   };
 }
@@ -665,9 +663,9 @@ export default function PushNotificationsPage() {
   const apiConfigured = isApiConfigured();
   const { notifyApiError, showSuccess } = useApiFeedback();
   const [items, setItems] = useState<PushNotification[]>([]);
-  const [triggerCatalog, setTriggerCatalog] = useState<ApiNotificationTrigger[]>(
-    [],
-  );
+  const [triggerCatalog, setTriggerCatalog] = useState<
+    ApiNotificationTrigger[]
+  >([]);
   const [iconCatalog, setIconCatalog] = useState<ApiNotificationIcon[]>([]);
   const [loading, setLoading] = useState(apiConfigured);
   const rulesLoadRef = useRef(0);
@@ -931,9 +929,7 @@ export default function PushNotificationsPage() {
         recordId: draft.recordId,
       });
       if (!pathId) {
-        throw new Error(
-          "This notification is not linked to a server record.",
-        );
+        throw new Error("This notification is not linked to a server record.");
       }
       await notificationRulesApi.remove(pathId);
       showSuccess("Notification removed.");
@@ -957,7 +953,8 @@ export default function PushNotificationsPage() {
     if (!canSave || pending) return;
 
     const savingSchedule = draft.sourceKind === "schedule";
-    const savingRecurring = savingSchedule && draft.scheduleKind === "recurring";
+    const savingRecurring =
+      savingSchedule && draft.scheduleKind === "recurring";
     const savingOneTime = savingSchedule && draft.scheduleKind === "one_time";
     const nextRecurring = recurringPayload;
     const nextOneTime = oneTimePayload;
@@ -1467,7 +1464,10 @@ export default function PushNotificationsPage() {
                       />
                     </div>
                     <div>
-                      <label className={FIELD_LABEL} htmlFor="notification-time">
+                      <label
+                        className={FIELD_LABEL}
+                        htmlFor="notification-time"
+                      >
                         Time (ET)
                       </label>
                       <Input

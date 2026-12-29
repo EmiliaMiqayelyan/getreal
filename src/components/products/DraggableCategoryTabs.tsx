@@ -169,7 +169,11 @@ export function DraggableCategoryTabs({
   const shifts = useMemo(
     () =>
       session
-        ? shiftsForHorizontal(sourceIds, previewIds ?? sourceIds, session.widths)
+        ? shiftsForHorizontal(
+            sourceIds,
+            previewIds ?? sourceIds,
+            session.widths,
+          )
         : {},
     [previewIds, session, sourceIds],
   );
@@ -341,7 +345,7 @@ export function DraggableCategoryTabs({
       <div
         role="tablist"
         aria-label={ariaLabel}
-        className="box-border flex h-9 w-full shrink-0 justify-start overflow-x-auto overflow-y-hidden border-b border-border bg-white px-4 md:px-7"
+        className="border-border box-border flex h-9 w-full shrink-0 justify-start overflow-x-auto overflow-y-hidden border-b bg-white px-4 md:px-7"
       >
         <button
           type="button"
@@ -403,7 +407,7 @@ export function DraggableCategoryTabs({
                   {sortable ? (
                     <button
                       type="button"
-                      className="relative inline-flex shrink-0 cursor-grab touch-none p-0.5 active:cursor-grabbing before:absolute before:-inset-2"
+                      className="relative inline-flex shrink-0 cursor-grab touch-none p-0.5 before:absolute before:-inset-2 active:cursor-grabbing"
                       aria-label={`Reorder ${name} category`}
                       onPointerDown={(event) => startDrag(event, name)}
                     >

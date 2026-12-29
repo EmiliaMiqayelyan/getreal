@@ -92,7 +92,9 @@ export async function loadCatalogSlices(
     want.has("items") ? loadOne(itemsApi.list({ fresh })) : null,
     want.has("products") ? loadOne(productsApi.list({ fresh })) : null,
     want.has("categories") ? loadOne(categoriesApi.list({ fresh })) : null,
-    want.has("subcategories") ? loadOne(subcategoriesApi.list({ fresh })) : null,
+    want.has("subcategories")
+      ? loadOne(subcategoriesApi.list({ fresh }))
+      : null,
   ]);
 
   const failures: string[] = [];

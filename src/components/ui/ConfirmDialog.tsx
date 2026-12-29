@@ -71,7 +71,7 @@ export function ConfirmDialog({
         </>
       }
     >
-      <p className="text-[14px] text-foreground">{message}</p>
+      <p className="text-foreground text-[14px]">{message}</p>
     </Modal>
   );
 }

@@ -86,7 +86,8 @@ type AppCatalogContextValue = {
   setItems: (updater: Item[] | ((current: Item[]) => Item[])) => void;
   setSources: (updater: Source[] | ((current: Source[]) => Source[])) => void;
   setProducts: (
-    updater: ProductForSale[] | ((current: ProductForSale[]) => ProductForSale[]),
+    updater:
+      ProductForSale[] | ((current: ProductForSale[]) => ProductForSale[]),
   ) => void;
   setCategories: (
     updater: ApiCategory[] | ((current: ApiCategory[]) => ApiCategory[]),
@@ -117,7 +118,10 @@ const AppCatalogContext = createContext<AppCatalogContextValue | null>(null);
 function bootstrapCatalog() {
   const distributors = [...DISTRIBUTORS];
   const sources = attachDistributorIds(SOURCES, distributors);
-  const items = attachSourceIds(attachDistributorIds(ITEMS, distributors), sources);
+  const items = attachSourceIds(
+    attachDistributorIds(ITEMS, distributors),
+    sources,
+  );
   const products = attachSourceIds(
     attachDistributorIds(PRODUCTS_FOR_SALE, distributors),
     sources,
@@ -206,11 +210,7 @@ export function AppCatalogProvider({ children }: { children: ReactNode }) {
   );
 
   const setDistributors = useCallback(
-    (
-      updater:
-        | Distributor[]
-        | ((current: Distributor[]) => Distributor[]),
-    ) => {
+    (updater: Distributor[] | ((current: Distributor[]) => Distributor[])) => {
       noteLocalEdit();
       setCatalog((current) => {
         const distributors =
@@ -280,7 +280,9 @@ export function AppCatalogProvider({ children }: { children: ReactNode }) {
           if (sourceId == null) {
             // Same as resolveSourceId(resolved.source, current.sources).
             const normalized = resolved.source.trim();
-            const match = normalized ? sourcesByName.get(normalized) : undefined;
+            const match = normalized
+              ? sourcesByName.get(normalized)
+              : undefined;
             sourceId = match ? apiId(match) : undefined;
           }
           const source = sourceId
@@ -350,15 +352,12 @@ export function AppCatalogProvider({ children }: { children: ReactNode }) {
   const setProducts = useCallback(
     (
       updater:
-        | ProductForSale[]
-        | ((current: ProductForSale[]) => ProductForSale[]),
+        ProductForSale[] | ((current: ProductForSale[]) => ProductForSale[]),
     ) => {
       noteLocalEdit();
       setCatalog((current) => {
         const nextProducts =
-          typeof updater === "function"
-            ? updater(current.products)
-            : updater;
+          typeof updater === "function" ? updater(current.products) : updater;
         const resolveDistributor = createDistributorResolver(
           current.distributors,
         );
@@ -372,9 +371,7 @@ export function AppCatalogProvider({ children }: { children: ReactNode }) {
   );
 
   const setCategories = useCallback(
-    (
-      updater: ApiCategory[] | ((current: ApiCategory[]) => ApiCategory[]),
-    ) => {
+    (updater: ApiCategory[] | ((current: ApiCategory[]) => ApiCategory[])) => {
       noteLocalEdit();
       setCategoriesState((current) =>
         typeof updater === "function" ? updater(current) : updater,
@@ -390,8 +387,7 @@ export function AppCatalogProvider({ children }: { children: ReactNode }) {
         | ((current: CatalogSubcategory[]) => CatalogSubcategory[]),
     ) => {
       setSubcategoryRecordsState((current) => {
-        const next =
-          typeof updater === "function" ? updater(current) : updater;
+        const next = typeof updater === "function" ? updater(current) : updater;
         if (!isApiConfigured()) {
           saveSubcategories(mapFromCatalogRecords(next));
         }
@@ -559,8 +555,7 @@ export function AppCatalogProvider({ children }: { children: ReactNode }) {
           await subcategoriesApi.remove(pathId);
           setSubcategoryRecords((current) =>
             current.filter(
-              (entry) =>
-                !(entry.category === category && entry.name === name),
+              (entry) => !(entry.category === category && entry.name === name),
             ),
           );
           noteLocalEdit();
@@ -613,10 +608,7 @@ export function AppCatalogProvider({ children }: { children: ReactNode }) {
   };
 
   const ensureCatalog = useCallback(
-    async (
-      slices: readonly CatalogSlice[],
-      options?: { fresh?: boolean },
-    ) => {
+    async (slices: readonly CatalogSlice[], options?: { fresh?: boolean }) => {
       if (!isApiConfigured() || slices.length === 0) return;
 
       const fresh = options?.fresh ?? false;
@@ -698,7 +690,15 @@ export function AppCatalogProvider({ children }: { children: ReactNode }) {
         if (ownerId === loadSeqRef.current) markLoaded();
       }
     },
-    [setCategories, setDistributors, setItems, setProducts, setSources, setSubcategoryRecords, showError],
+    [
+      setCategories,
+      setDistributors,
+      setItems,
+      setProducts,
+      setSources,
+      setSubcategoryRecords,
+      showError,
+    ],
   );
 
   const value = useMemo(

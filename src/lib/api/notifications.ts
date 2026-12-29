@@ -10,11 +10,7 @@ import {
 import type { NotificationCategory } from "@/types/notification";
 
 export type NotificationScheduleUnit =
-  | "seconds"
-  | "minutes"
-  | "hours"
-  | "days"
-  | "weeks";
+  "seconds" | "minutes" | "hours" | "days" | "weeks";
 
 export type NotificationRulePayload = {
   title: string;
@@ -32,7 +28,8 @@ export type NotificationRulePayload = {
   httpMethod?: string;
   /** Keeps trigger rules from being rewritten as one-time schedules on update. */
   isRepeatable?: boolean;
-  mode?: "repeatable" | "trigger" | "weekly" | "one_time" | "scheduled" | "datetime";
+  mode?:
+    "repeatable" | "trigger" | "weekly" | "one_time" | "scheduled" | "datetime";
 };
 
 /** POST /notification-rules/one-time — date + time are America/New_York. */
@@ -73,7 +70,8 @@ export type UpdateNotificationRulePayload = Partial<NotificationRulePayload> & {
   weekday?: number | null;
   scheduledFor?: string | null;
   isRepeatable?: boolean;
-  mode?: "repeatable" | "trigger" | "weekly" | "one_time" | "scheduled" | "datetime";
+  mode?:
+    "repeatable" | "trigger" | "weekly" | "one_time" | "scheduled" | "datetime";
   category?: NotificationCategory | null;
   appDialogVisible?: boolean;
   appDialogHeadline?: string | null;

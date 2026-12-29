@@ -56,7 +56,7 @@ export function UserMenu({ className }: UserMenuProps) {
           onClick={() => setOpen((current) => !current)}
           className="flex items-center gap-2.5 rounded-lg px-1.5 py-1 transition-colors hover:bg-[#F5F4F1]"
         >
-          <div className="leading-tight text-right">
+          <div className="text-right leading-tight">
             <div className="text-[13px] font-semibold text-[#111118]">
               {displayName}
             </div>

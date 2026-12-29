@@ -1,10 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
-import {
-  FormField,
-  INVALID_FIELD_BORDER,
-} from "@/components/ui/FormField";
+import { FormField, INVALID_FIELD_BORDER } from "@/components/ui/FormField";
 import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { Select } from "@/components/ui/Select";

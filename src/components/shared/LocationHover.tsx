@@ -63,7 +63,10 @@ export function LocationHover({
 
     function onPointerDown(event: MouseEvent | TouchEvent) {
       const target = event.target as Node;
-      if (cellRef.current?.contains(target) || panelRef.current?.contains(target)) {
+      if (
+        cellRef.current?.contains(target) ||
+        panelRef.current?.contains(target)
+      ) {
         return;
       }
       setOpen(false);

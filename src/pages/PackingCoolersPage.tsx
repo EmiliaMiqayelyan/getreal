@@ -209,15 +209,14 @@ function lineWrites(
     if (!item.packed) continue;
     const base = original.find((entry) => entry.id === item.id);
     const picks = lineAllocation(item);
-    const unchanged =
-      base?.packed &&
-      samePicks(lineAllocation(base), picks);
+    const unchanged = base?.packed && samePicks(lineAllocation(base), picks);
     if (unchanged) continue;
 
     const productId = item.catalogItemId.trim();
     const coolerId = orderCooler;
     if (!isUuid(productId)) return `"${item.name}" has no server product id.`;
-    if (!coolerId) return `Select a cooler for this order before packing items.`;
+    if (!coolerId)
+      return `Select a cooler for this order before packing items.`;
     if (!picks.length) return `"${item.name}" has no fridge selected.`;
     if (pickTotal(picks) !== item.qty) {
       return `"${item.name}" picks must add up to ${item.qty}.`;
@@ -317,10 +316,9 @@ function applyHandoff(
         : item;
     return { ...merged, coolerIds: [] };
   });
-  const coolerIds =
-    handoff.coolerIds?.length
-      ? handoff.coolerIds
-      : order.coolerIds;
+  const coolerIds = handoff.coolerIds?.length
+    ? handoff.coolerIds
+    : order.coolerIds;
   return {
     ...order,
     items,
@@ -834,8 +832,7 @@ function PackingDetail({
       "";
     if (!primaryId) return;
     const parsed = raw.replace(/[^\d]/g, "");
-    const take =
-      parsed === "" ? 0 : maxTakeForLine(item, Number(parsed));
+    const take = parsed === "" ? 0 : maxTakeForLine(item, Number(parsed));
     const option = item.options.find(
       (entry) => entry.inventoryRecordId === primaryId,
     );
@@ -918,10 +915,7 @@ function PackingDetail({
     if (locked || packingItemId || saving) return;
     const picks = lineAllocation(item);
     const allocated = pickTotal(picks) === item.qty && picks.length > 0;
-    if (
-      !allocated ||
-      !orderCoolerToken(draft)
-    ) {
+    if (!allocated || !orderCoolerToken(draft)) {
       const parts: string[] = [];
       if (!picks.length) parts.push("source and take");
       else if (!allocated) {
@@ -987,476 +981,480 @@ function PackingDetail({
   return createPortal(
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#333333]/70 p-3 sm:p-6">
       <div className="flex max-h-[calc(100dvh-1.5rem)] min-h-0 w-full max-w-[1120px] flex-col overflow-hidden rounded-[16px] bg-white shadow-[0_20px_60px_rgba(0,0,0,0.22)]">
-      <div className="shrink-0 border-b border-[#00000014] bg-white px-4 pt-5 pb-4 md:px-7">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-          <div className="min-w-0">
-            <h1 className="text-[18px] font-semibold tracking-tight text-[#111118] sm:text-[22px]">
-              Cooler Packing{" "}
-              <span className="font-normal text-[#6B6B6B] italic">
-                for {draft.customer}
-              </span>
-            </h1>
-            <div className="mt-3 w-full max-w-[240px]">
-              <Select
-                value={selectedCooler}
-                disabled={locked}
-                onChange={(value) => {
-                  setValidationError(null);
-                  setDraft((current) => ({
-                    ...current,
-                    coolerIds: coolerAssigned(value) ? [value] : [],
-                  }));
-                }}
-                aria-label="Select Cooler"
-                options={[
-                  { value: COOLER_PLACEHOLDER, label: "Select Cooler" },
-                  ...coolerOptions.map((option) => ({
-                    value: option.label,
-                    label: option.label,
-                  })),
-                ]}
-              />
+        <div className="shrink-0 border-b border-[#00000014] bg-white px-4 pt-5 pb-4 md:px-7">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+            <div className="min-w-0">
+              <h1 className="text-[18px] font-semibold tracking-tight text-[#111118] sm:text-[22px]">
+                Cooler Packing{" "}
+                <span className="font-normal text-[#6B6B6B] italic">
+                  for {draft.customer}
+                </span>
+              </h1>
+              <div className="mt-3 w-full max-w-[240px]">
+                <Select
+                  value={selectedCooler}
+                  disabled={locked}
+                  onChange={(value) => {
+                    setValidationError(null);
+                    setDraft((current) => ({
+                      ...current,
+                      coolerIds: coolerAssigned(value) ? [value] : [],
+                    }));
+                  }}
+                  aria-label="Select Cooler"
+                  options={[
+                    { value: COOLER_PLACEHOLDER, label: "Select Cooler" },
+                    ...coolerOptions.map((option) => ({
+                      value: option.label,
+                      label: option.label,
+                    })),
+                  ]}
+                />
+              </div>
+              {locked && order.loadedAt ? (
+                <p className="mt-2 text-[13px] text-[#8A8A8A]">
+                  Loaded {order.loadedAt}. Packing is locked.
+                </p>
+              ) : null}
             </div>
-            {locked && order.loadedAt ? (
-              <p className="mt-2 text-[13px] text-[#8A8A8A]">
-                Loaded {order.loadedAt}. Packing is locked.
+            <div className="text-left lg:text-right">
+              {draft.packerName ? (
+                <p className="text-[13px] font-medium text-[#111118]">
+                  {draft.packerName}
+                </p>
+              ) : null}
+              <p className="mt-1 text-[13px] text-[#8A8A8A]">
+                Delivery date{" "}
+                <span className="font-semibold text-[#111118]">
+                  {draft.deliveryDate || "N/A"}
+                </span>
               </p>
-            ) : null}
-          </div>
-          <div className="text-left lg:text-right">
-            {draft.packerName ? (
-              <p className="text-[13px] font-medium text-[#111118]">
-                {draft.packerName}
-              </p>
-            ) : null}
-            <p className="mt-1 text-[13px] text-[#8A8A8A]">
-              Delivery date{" "}
-              <span className="font-semibold text-[#111118]">
-                {draft.deliveryDate || "N/A"}
-              </span>
-            </p>
+            </div>
           </div>
         </div>
-      </div>
 
-      <div className="min-h-0 flex-1 overflow-auto bg-[#FAFAFA] px-4 py-5 md:px-7 md:py-5">
-        {validationError ? (
-          <div className="mb-4 rounded-[10px] border border-[#F5C2C2] bg-[#FDECEC] px-4 py-3 text-[13px] font-medium text-[#E25B5B]">
-            {validationError}
-          </div>
-        ) : null}
+        <div className="min-h-0 flex-1 overflow-auto bg-[#FAFAFA] px-4 py-5 md:px-7 md:py-5">
+          {validationError ? (
+            <div className="mb-4 rounded-[10px] border border-[#F5C2C2] bg-[#FDECEC] px-4 py-3 text-[13px] font-medium text-[#E25B5B]">
+              {validationError}
+            </div>
+          ) : null}
 
-        <div className="space-y-5">
-          {groups.map(([title, items]) => (
-            <section key={title}>
-              <ScrollTable minWidth={mdUp ? 880 : 0}>
-                <div className="flex h-10 items-center border-b border-[#00000014] bg-[#FBF9F9] px-4">
-                  <span className="text-[14px] font-semibold text-[#111118]">
-                    {title}
-                  </span>
-                </div>
-                {mdUp ? (
-                <div
-                  className={cn(
-                    PACK_COLUMNS,
-                    TABLE_HEADER,
-                    PINNED_HEADER,
-                    "h-10 border-b border-[#00000014]",
-                  )}
-                >
-                  <div>Item Name</div>
-                  <div>
-                    Source
-                    <span className="text-danger"> *</span>
+          <div className="space-y-5">
+            {groups.map(([title, items]) => (
+              <section key={title}>
+                <ScrollTable minWidth={mdUp ? 880 : 0}>
+                  <div className="flex h-10 items-center border-b border-[#00000014] bg-[#FBF9F9] px-4">
+                    <span className="text-[14px] font-semibold text-[#111118]">
+                      {title}
+                    </span>
                   </div>
-                  <div className="text-right">In Stock</div>
-                  <div className="text-right">QTY</div>
-                  <div className="text-right">Take</div>
-                  <div className="text-right">Item Packed</div>
-                </div>
-                ) : null}
-                <div>
-                  {items.map((item) => {
-                    const sourceOpen = openMenu?.id === item.id;
-                    const summary = packingLineSummary(item);
-                    const inStock = lineInStockTotal(item);
-                    const picks = lineAllocation(item);
-                    const taken = pickTotal(picks);
-                    const takeSplit = picks.length > 1;
-                    const takeDisabled =
-                      locked || takeSplit || (!picks.length && !item.selected);
+                  {mdUp ? (
+                    <div
+                      className={cn(
+                        PACK_COLUMNS,
+                        TABLE_HEADER,
+                        PINNED_HEADER,
+                        "h-10 border-b border-[#00000014]",
+                      )}
+                    >
+                      <div>Item Name</div>
+                      <div>
+                        Source
+                        <span className="text-danger"> *</span>
+                      </div>
+                      <div className="text-right">In Stock</div>
+                      <div className="text-right">QTY</div>
+                      <div className="text-right">Take</div>
+                      <div className="text-right">Item Packed</div>
+                    </div>
+                  ) : null}
+                  <div>
+                    {items.map((item) => {
+                      const sourceOpen = openMenu?.id === item.id;
+                      const summary = packingLineSummary(item);
+                      const inStock = lineInStockTotal(item);
+                      const picks = lineAllocation(item);
+                      const taken = pickTotal(picks);
+                      const takeSplit = picks.length > 1;
+                      const takeDisabled =
+                        locked ||
+                        takeSplit ||
+                        (!picks.length && !item.selected);
 
-                    const sourceField = (
-                      <>
+                      const sourceField = (
+                        <>
+                          <button
+                            type="button"
+                            disabled={locked}
+                            onClick={(event) => {
+                              const anchor = event.currentTarget;
+                              setOpenMenu((current) =>
+                                current?.id === item.id
+                                  ? null
+                                  : { id: item.id, anchor },
+                              );
+                            }}
+                            className="inline-flex max-w-full items-center gap-1 text-left text-[13px] disabled:cursor-default"
+                            title={summary.source || undefined}
+                          >
+                            <ChevronDown
+                              size={14}
+                              className="shrink-0 text-[#8A8A8A]"
+                            />
+                            <span
+                              className={cn(
+                                "truncate",
+                                summary.source
+                                  ? "text-[#111118]"
+                                  : "text-[#8A8A8A]",
+                              )}
+                            >
+                              {summary.source || "Select"}
+                            </span>
+                          </button>
+                          {sourceOpen ? (
+                            <SourcePicker
+                              anchor={openMenu.anchor}
+                              options={item.options}
+                              orderedQty={item.qty}
+                              picks={lineAllocation(item)}
+                              onClose={() => setOpenMenu(null)}
+                              onApply={(picks) => {
+                                const primary = item.options.find(
+                                  (option) =>
+                                    option.inventoryRecordId ===
+                                    picks[0]?.inventoryRecordId,
+                                );
+                                void clearPackedAllocation(item, {
+                                  picks,
+                                  selected: primary,
+                                  packed: false,
+                                }).then(() => setOpenMenu(null));
+                              }}
+                            />
+                          ) : null}
+                        </>
+                      );
+
+                      const takeInput = (
+                        <input
+                          inputMode="numeric"
+                          aria-label={`Take quantity for ${item.name}`}
+                          disabled={takeDisabled}
+                          value={taken > 0 ? String(taken) : "0"}
+                          placeholder="0"
+                          title={
+                            takeSplit
+                              ? "Multiple sources — adjust Take in the source menu"
+                              : undefined
+                          }
+                          onChange={(event) =>
+                            applyMainTake(item, event.target.value)
+                          }
+                          className={cn(
+                            "h-9 w-full rounded-[6px] border bg-white px-2 text-right text-[13px] tabular-nums outline-none disabled:cursor-default disabled:bg-[#F5F5F3] disabled:text-[#8A8A8A]",
+                            mdUp ? "max-w-[72px]" : "max-w-none",
+                            takeInputInvalid(item)
+                              ? "border-[#E25B5B]"
+                              : "border-[#00000014]",
+                          )}
+                        />
+                      );
+
+                      const packedAction = item.packed ? (
+                        <span className="inline-flex items-center justify-end gap-2">
+                          <span className="text-[13px] font-medium text-[#2F8F4E]">
+                            Packed
+                          </span>
+                          <span className="inline-flex size-5 items-center justify-center rounded-full bg-[#2F8F4E] text-white">
+                            <Check size={11} strokeWidth={3} />
+                          </span>
+                        </span>
+                      ) : (
                         <button
                           type="button"
-                          disabled={locked}
-                          onClick={(event) => {
-                            const anchor = event.currentTarget;
-                            setOpenMenu((current) =>
-                              current?.id === item.id
-                                ? null
-                                : { id: item.id, anchor },
-                            );
-                          }}
-                          className="inline-flex max-w-full items-center gap-1 text-left text-[13px] disabled:cursor-default"
-                          title={summary.source || undefined}
+                          disabled={packingItemId === item.id || saving}
+                          onClick={() => void markPacked(item)}
+                          className="text-[13px] font-medium disabled:opacity-50"
+                          style={{ color: LINK_BLUE }}
                         >
-                          <ChevronDown
-                            size={14}
-                            className="shrink-0 text-[#8A8A8A]"
-                          />
-                          <span
+                          {packingItemId === item.id
+                            ? "Packing…"
+                            : "Item Packed"}
+                        </button>
+                      );
+
+                      if (!mdUp) {
+                        return (
+                          <div
+                            key={item.id}
+                            id={`pack-item-${item.id}`}
                             className={cn(
-                              "truncate",
-                              summary.source
-                                ? "text-[#111118]"
-                                : "text-[#8A8A8A]",
+                              "space-y-3 border-b border-[#00000014] px-4 py-4 last:border-b-0",
+                              sourceOpen && "bg-[#FAFAF8]",
                             )}
                           >
-                            {summary.source || "Select"}
-                          </span>
-                        </button>
-                        {sourceOpen ? (
-                          <SourcePicker
-                            anchor={openMenu.anchor}
-                            options={item.options}
-                            orderedQty={item.qty}
-                            picks={lineAllocation(item)}
-                            onClose={() => setOpenMenu(null)}
-                            onApply={(picks) => {
-                              const primary = item.options.find(
-                                (option) =>
-                                  option.inventoryRecordId ===
-                                  picks[0]?.inventoryRecordId,
-                              );
-                              void clearPackedAllocation(item, {
-                                picks,
-                                selected: primary,
-                                packed: false,
-                              }).then(() => setOpenMenu(null));
-                            }}
-                          />
-                        ) : null}
-                      </>
-                    );
+                            <div className="text-[14px] font-medium text-[#111118]">
+                              {item.name}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="mb-1 text-[11px] font-semibold tracking-[0.06em] text-[#8A8A8A] uppercase">
+                                Source<span className="text-danger"> *</span>
+                              </div>
+                              {sourceField}
+                            </div>
+                            <div className="grid grid-cols-3 gap-2">
+                              <div>
+                                <div className="text-[11px] font-semibold tracking-[0.06em] text-[#8A8A8A] uppercase">
+                                  In stock
+                                </div>
+                                <div className="mt-1 text-[13px] font-medium text-[#111118] tabular-nums">
+                                  {inStock ?? "—"}
+                                </div>
+                              </div>
+                              <div>
+                                <div className="text-[11px] font-semibold tracking-[0.06em] text-[#8A8A8A] uppercase">
+                                  Qty
+                                </div>
+                                <div className="mt-1 text-[13px] font-semibold text-[#111118] tabular-nums">
+                                  {item.qty}
+                                </div>
+                              </div>
+                              <div>
+                                <div className="text-[11px] font-semibold tracking-[0.06em] text-[#8A8A8A] uppercase">
+                                  Take
+                                </div>
+                                <div className="mt-1">{takeInput}</div>
+                              </div>
+                            </div>
+                            <div className="flex items-center justify-between gap-3 border-t border-[#0000000A] pt-3">
+                              <span className="text-[11px] font-semibold tracking-[0.06em] text-[#8A8A8A] uppercase">
+                                Packed
+                              </span>
+                              {packedAction}
+                            </div>
+                          </div>
+                        );
+                      }
 
-                    const takeInput = (
-                      <input
-                        inputMode="numeric"
-                        aria-label={`Take quantity for ${item.name}`}
-                        disabled={takeDisabled}
-                        value={taken > 0 ? String(taken) : "0"}
-                        placeholder="0"
-                        title={
-                          takeSplit
-                            ? "Multiple sources — adjust Take in the source menu"
-                            : undefined
-                        }
-                        onChange={(event) =>
-                          applyMainTake(item, event.target.value)
-                        }
-                        className={cn(
-                          "h-9 w-full rounded-[6px] border bg-white px-2 text-right text-[13px] tabular-nums outline-none disabled:cursor-default disabled:bg-[#F5F5F3] disabled:text-[#8A8A8A]",
-                          mdUp ? "max-w-[72px]" : "max-w-none",
-                          takeInputInvalid(item)
-                            ? "border-[#E25B5B]"
-                            : "border-[#00000014]",
-                        )}
-                      />
-                    );
-
-                    const packedAction = item.packed ? (
-                      <span className="inline-flex items-center justify-end gap-2">
-                        <span className="text-[13px] font-medium text-[#2F8F4E]">
-                          Packed
-                        </span>
-                        <span className="inline-flex size-5 items-center justify-center rounded-full bg-[#2F8F4E] text-white">
-                          <Check size={11} strokeWidth={3} />
-                        </span>
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={packingItemId === item.id || saving}
-                        onClick={() => void markPacked(item)}
-                        className="text-[13px] font-medium disabled:opacity-50"
-                        style={{ color: LINK_BLUE }}
-                      >
-                        {packingItemId === item.id ? "Packing…" : "Item Packed"}
-                      </button>
-                    );
-
-                    if (!mdUp) {
                       return (
                         <div
                           key={item.id}
                           id={`pack-item-${item.id}`}
                           className={cn(
-                            "space-y-3 border-b border-[#00000014] px-4 py-4 last:border-b-0",
+                            PACK_COLUMNS,
+                            "border-b border-[#00000014] py-3.5 last:border-b-0",
                             sourceOpen && "bg-[#FAFAF8]",
                           )}
                         >
-                          <div className="text-[14px] font-medium text-[#111118]">
+                          <div className={cn(cell, "truncate font-medium")}>
                             {item.name}
                           </div>
-                          <div className="min-w-0">
-                            <div className="mb-1 text-[11px] font-semibold tracking-[0.06em] text-[#8A8A8A] uppercase">
-                              Source<span className="text-danger"> *</span>
-                            </div>
-                            {sourceField}
+                          <div className={cell}>{sourceField}</div>
+                          <div
+                            className={cn(
+                              cell,
+                              "text-right font-medium tabular-nums",
+                            )}
+                          >
+                            {inStock ?? "—"}
                           </div>
-                          <div className="grid grid-cols-3 gap-2">
-                            <div>
-                              <div className="text-[11px] font-semibold tracking-[0.06em] text-[#8A8A8A] uppercase">
-                                In stock
-                              </div>
-                              <div className="mt-1 text-[13px] font-medium tabular-nums text-[#111118]">
-                                {inStock ?? "—"}
-                              </div>
-                            </div>
-                            <div>
-                              <div className="text-[11px] font-semibold tracking-[0.06em] text-[#8A8A8A] uppercase">
-                                Qty
-                              </div>
-                              <div className="mt-1 text-[13px] font-semibold tabular-nums text-[#111118]">
-                                {item.qty}
-                              </div>
-                            </div>
-                            <div>
-                              <div className="text-[11px] font-semibold tracking-[0.06em] text-[#8A8A8A] uppercase">
-                                Take
-                              </div>
-                              <div className="mt-1">{takeInput}</div>
-                            </div>
+                          <div
+                            className={cn(
+                              cell,
+                              "text-right font-semibold tabular-nums",
+                            )}
+                          >
+                            {item.qty}
                           </div>
-                          <div className="flex items-center justify-between gap-3 border-t border-[#0000000A] pt-3">
-                            <span className="text-[11px] font-semibold tracking-[0.06em] text-[#8A8A8A] uppercase">
-                              Packed
-                            </span>
-                            {packedAction}
-                          </div>
+                          <div className={cell}>{takeInput}</div>
+                          <div className="text-right">{packedAction}</div>
                         </div>
                       );
-                    }
-
-                    return (
-                      <div
-                        key={item.id}
-                        id={`pack-item-${item.id}`}
-                        className={cn(
-                          PACK_COLUMNS,
-                          "border-b border-[#00000014] py-3.5 last:border-b-0",
-                          sourceOpen && "bg-[#FAFAF8]",
-                        )}
-                      >
-                        <div className={cn(cell, "truncate font-medium")}>
-                          {item.name}
-                        </div>
-                        <div className={cell}>{sourceField}</div>
-                        <div
-                          className={cn(
-                            cell,
-                            "text-right font-medium tabular-nums",
-                          )}
-                        >
-                          {inStock ?? "—"}
-                        </div>
-                        <div
-                          className={cn(
-                            cell,
-                            "text-right font-semibold tabular-nums",
-                          )}
-                        >
-                          {item.qty}
-                        </div>
-                        <div className={cell}>{takeInput}</div>
-                        <div className="text-right">{packedAction}</div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </ScrollTable>
-            </section>
-          ))}
+                    })}
+                  </div>
+                </ScrollTable>
+              </section>
+            ))}
+          </div>
         </div>
-      </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#00000014] bg-white px-4 py-4 md:gap-5 md:px-7">
-        <div ref={noteAnchorRef} className="relative">
-          {savedNote ? (
-            <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#00000014] bg-white px-4 py-4 md:gap-5 md:px-7">
+          <div ref={noteAnchorRef} className="relative">
+            {savedNote ? (
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  disabled={locked}
+                  onClick={() => {
+                    setNoteDraft(draft.packingNotes ?? "");
+                    setNoteModalOpen(true);
+                    setNotePreviewOpen(false);
+                  }}
+                  className="text-[14px] font-medium disabled:opacity-40"
+                  style={{ color: LINK_BLUE }}
+                >
+                  Edit Note
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const box = noteAnchorRef.current?.getBoundingClientRect();
+                    if (box) {
+                      setNotePreviewBox({
+                        left: box.left,
+                        bottom: window.innerHeight - box.top + 10,
+                      });
+                    }
+                    setNotePreviewOpen((open) => !open);
+                  }}
+                  className="text-[14px] font-medium text-[#111118]"
+                >
+                  View
+                </button>
+              </div>
+            ) : (
               <button
                 type="button"
                 disabled={locked}
                 onClick={() => {
-                  setNoteDraft(draft.packingNotes ?? "");
+                  setNoteDraft("");
                   setNoteModalOpen(true);
-                  setNotePreviewOpen(false);
                 }}
                 className="text-[14px] font-medium disabled:opacity-40"
                 style={{ color: LINK_BLUE }}
               >
-                Edit Note
+                + Add Note
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const box = noteAnchorRef.current?.getBoundingClientRect();
-                  if (box) {
-                    setNotePreviewBox({
-                      left: box.left,
-                      bottom: window.innerHeight - box.top + 10,
-                    });
-                  }
-                  setNotePreviewOpen((open) => !open);
-                }}
-                className="text-[14px] font-medium text-[#111118]"
-              >
-                View
-              </button>
-            </div>
-          ) : (
+            )}
+            {notePreviewOpen && savedNote && notePreviewBox
+              ? createPortal(
+                  <div
+                    className="fixed z-[60] w-[min(420px,calc(100vw-3rem))] rounded-[12px] border border-[#00000014] bg-white px-4 py-3 shadow-[0_12px_32px_rgba(0,0,0,0.14)]"
+                    style={{
+                      left: notePreviewBox.left,
+                      bottom: notePreviewBox.bottom,
+                    }}
+                  >
+                    <div className="text-[11px] font-semibold tracking-[0.06em] text-[#8A8A8A] uppercase">
+                      Note
+                    </div>
+                    <p className="mt-1.5 text-[13px] leading-snug whitespace-pre-wrap text-[#111118]">
+                      {savedNote}
+                    </p>
+                  </div>,
+                  document.body,
+                )
+              : null}
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-3 md:gap-5">
             <button
               type="button"
-              disabled={locked}
-              onClick={() => {
-                setNoteDraft("");
-                setNoteModalOpen(true);
-              }}
-              className="text-[14px] font-medium disabled:opacity-40"
-              style={{ color: LINK_BLUE }}
+              onClick={requestClose}
+              disabled={saving}
+              className={cn(
+                "text-[14px] font-medium text-[#111118]",
+                saving && "pointer-events-none opacity-40",
+              )}
             >
-              + Add Note
+              Cancel & Close
             </button>
-          )}
-          {notePreviewOpen && savedNote && notePreviewBox
-            ? createPortal(
-                <div
-                  className="fixed z-[60] w-[min(420px,calc(100vw-3rem))] rounded-[12px] border border-[#00000014] bg-white px-4 py-3 shadow-[0_12px_32px_rgba(0,0,0,0.14)]"
-                  style={{
-                    left: notePreviewBox.left,
-                    bottom: notePreviewBox.bottom,
-                  }}
+            {locked ? null : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void handleSave()}
+                  disabled={saving}
+                  className={cn(
+                    "inline-flex items-center justify-center rounded-[8px] border border-[#00000014] bg-white px-5 py-2.5 text-[14px] font-semibold text-[#111118]",
+                    saving && "pointer-events-none opacity-40",
+                  )}
                 >
-                  <div className="text-[11px] font-semibold tracking-[0.06em] text-[#8A8A8A] uppercase">
-                    Note
-                  </div>
-                  <p className="mt-1.5 text-[13px] leading-snug whitespace-pre-wrap text-[#111118]">
-                    {savedNote}
-                  </p>
-                </div>,
-                document.body,
-              )
-            : null}
-        </div>
-        <div className="flex flex-wrap items-center justify-end gap-3 md:gap-5">
-          <button
-            type="button"
-            onClick={requestClose}
-            disabled={saving}
-            className={cn(
-              "text-[14px] font-medium text-[#111118]",
-              saving && "pointer-events-none opacity-40",
+                  Save & Close
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleReady()}
+                  disabled={saving}
+                  aria-busy={saving}
+                  className={cn(
+                    "inline-flex items-center justify-center gap-2 rounded-[8px] px-6 py-2.5 text-[14px] font-semibold text-white",
+                    !allReady && !saving && "opacity-40",
+                    saving && "pointer-events-none",
+                  )}
+                  style={{ background: ORANGE }}
+                >
+                  {saving ? (
+                    <>
+                      <Loader2 size={14} className="animate-spin" />
+                      Saving...
+                    </>
+                  ) : (
+                    "Cooler Ready"
+                  )}
+                </button>
+              </>
             )}
-          >
-            Cancel & Close
-          </button>
-          {locked ? null : (
-            <>
-              <button
-                type="button"
-                onClick={() => void handleSave()}
-                disabled={saving}
-                className={cn(
-                  "inline-flex items-center justify-center rounded-[8px] border border-[#00000014] bg-white px-5 py-2.5 text-[14px] font-semibold text-[#111118]",
-                  saving && "pointer-events-none opacity-40",
-                )}
-              >
-                Save & Close
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleReady()}
-                disabled={saving}
-                aria-busy={saving}
-                className={cn(
-                  "inline-flex items-center justify-center gap-2 rounded-[8px] px-6 py-2.5 text-[14px] font-semibold text-white",
-                  !allReady && !saving && "opacity-40",
-                  saving && "pointer-events-none",
-                )}
-                style={{ background: ORANGE }}
-              >
-                {saving ? (
-                  <>
-                    <Loader2 size={14} className="animate-spin" />
-                    Saving...
-                  </>
-                ) : (
-                  "Cooler Ready"
-                )}
-              </button>
-            </>
-          )}
-        </div>
-      </div>
-
-      <ConfirmDialog
-        open={leaveConfirmOpen}
-        title="Leave packing?"
-        message="You have unsaved packing changes. Leave without completing Cooler Ready?"
-        confirmLabel="Leave"
-        onClose={() => setLeaveConfirmOpen(false)}
-        onConfirm={onClose}
-      />
-
-      {noteModalOpen ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#333333]/50 p-4">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="add-note-title"
-            className="w-full max-w-[520px] rounded-[16px] bg-white px-6 py-5 shadow-[0_20px_60px_rgba(0,0,0,0.22)]"
-          >
-            <h2
-              id="add-note-title"
-              className="text-[20px] font-semibold text-[#111118]"
-            >
-              {savedNote ? "Edit Note" : "Add Note"}
-            </h2>
-            <Textarea
-              value={noteDraft}
-              onChange={(event) => setNoteDraft(event.target.value)}
-              placeholder="Optional packing notes…"
-              className="mt-4 min-h-[140px] resize-y text-[13px]"
-            />
-            <div className="mt-5 flex items-center justify-end gap-4">
-              <button
-                type="button"
-                onClick={() => setNoteModalOpen(false)}
-                className="text-[14px] font-medium text-[#111118]"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setValidationError(null);
-                  setDraft((current) => ({
-                    ...current,
-                    packingNotes: noteDraft,
-                  }));
-                  setNoteModalOpen(false);
-                  setNotePreviewOpen(false);
-                }}
-                className="inline-flex items-center justify-center rounded-[8px] bg-[#111118] px-4 py-2 text-[14px] font-semibold text-white"
-              >
-                {savedNote ? "Save Note" : "Add Note"}
-              </button>
-            </div>
           </div>
         </div>
-      ) : null}
+
+        <ConfirmDialog
+          open={leaveConfirmOpen}
+          title="Leave packing?"
+          message="You have unsaved packing changes. Leave without completing Cooler Ready?"
+          confirmLabel="Leave"
+          onClose={() => setLeaveConfirmOpen(false)}
+          onConfirm={onClose}
+        />
+
+        {noteModalOpen ? (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#333333]/50 p-4">
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="add-note-title"
+              className="w-full max-w-[520px] rounded-[16px] bg-white px-6 py-5 shadow-[0_20px_60px_rgba(0,0,0,0.22)]"
+            >
+              <h2
+                id="add-note-title"
+                className="text-[20px] font-semibold text-[#111118]"
+              >
+                {savedNote ? "Edit Note" : "Add Note"}
+              </h2>
+              <Textarea
+                value={noteDraft}
+                onChange={(event) => setNoteDraft(event.target.value)}
+                placeholder="Optional packing notes…"
+                className="mt-4 min-h-[140px] resize-y text-[13px]"
+              />
+              <div className="mt-5 flex items-center justify-end gap-4">
+                <button
+                  type="button"
+                  onClick={() => setNoteModalOpen(false)}
+                  className="text-[14px] font-medium text-[#111118]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setValidationError(null);
+                    setDraft((current) => ({
+                      ...current,
+                      packingNotes: noteDraft,
+                    }));
+                    setNoteModalOpen(false);
+                    setNotePreviewOpen(false);
+                  }}
+                  className="inline-flex items-center justify-center rounded-[8px] bg-[#111118] px-4 py-2 text-[14px] font-semibold text-white"
+                >
+                  {savedNote ? "Save Note" : "Add Note"}
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
       </div>
     </div>,
     document.body,
@@ -1728,7 +1726,10 @@ export default function PackingCoolersPage() {
             packingNotes: saved.packingNotes ?? readPackingNotes(remote),
           };
         } catch (error) {
-          if (!(error instanceof ApiError) || (error.status !== 404 && error.status !== 405)) {
+          if (
+            !(error instanceof ApiError) ||
+            (error.status !== 404 && error.status !== 405)
+          ) {
             throw error;
           }
           if (!baseline.packingStartedAt && !saved.packingStartedAt) {
@@ -1784,15 +1785,11 @@ export default function PackingCoolersPage() {
           if (!baseline.packedAt) {
             remote = await ordersApi.coolerReady(orderId);
           }
-          const fromServer = remote
-            ? applyRemoteOrder(baseline, remote)
-            : null;
+          const fromServer = remote ? applyRemoteOrder(baseline, remote) : null;
           saved = {
             ...saved,
             packedAt:
-              fromServer?.packedAt ??
-              saved.packedAt ??
-              formatPackTimestamp(),
+              fromServer?.packedAt ?? saved.packedAt ?? formatPackTimestamp(),
             loadedAt: fromServer?.loadedAt ?? saved.loadedAt,
             coolerIds: fromServer?.coolerIds.length
               ? fromServer.coolerIds
@@ -1839,8 +1836,7 @@ export default function PackingCoolersPage() {
       coolerIds: saved.coolerIds,
       packingNotes: saved.packingNotes ?? "",
       packingStartedAt:
-        saved.packingStartedAt ??
-        packingByCode[saved.code]?.packingStartedAt,
+        saved.packingStartedAt ?? packingByCode[saved.code]?.packingStartedAt,
       items: saved.items,
       packerName:
         packingByCode[saved.code]?.packerName || saved.packerName || "",
@@ -2053,10 +2049,7 @@ export default function PackingCoolersPage() {
                         Packing
                       </button>
                     ) : (
-                      <Button
-                        variant="dark"
-                        onClick={() => openPacking(order)}
-                      >
+                      <Button variant="dark" onClick={() => openPacking(order)}>
                         Start Packing
                       </Button>
                     )
@@ -2129,9 +2122,7 @@ export default function PackingCoolersPage() {
                       >
                         {customerBlock}
                         <div>
-                          <div
-                            className={cn(MUTED_HEADER, "mb-1.5")}
-                          >
+                          <div className={cn(MUTED_HEADER, "mb-1.5")}>
                             Action
                           </div>
                           {actionBlock}
@@ -2240,7 +2231,10 @@ export default function PackingCoolersPage() {
               }
               return true;
             } catch (error) {
-              notifyApiError(error, "Failed to pack item and update inventory.");
+              notifyApiError(
+                error,
+                "Failed to pack item and update inventory.",
+              );
               return false;
             }
           }}

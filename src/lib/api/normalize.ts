@@ -2,10 +2,7 @@ import { DEFAULT_PAGE_LIMIT } from "@/constants/pagination";
 import type { PaginatedResult } from "./types";
 
 /** Normalize list payloads that may be arrays or `{ [key]: T[] }` objects. */
-export function normalizeNamedList<T>(
-  payload: unknown,
-  keys: string[],
-): T[] {
+export function normalizeNamedList<T>(payload: unknown, keys: string[]): T[] {
   if (Array.isArray(payload)) return payload as T[];
   if (payload && typeof payload === "object") {
     const record = payload as Record<string, unknown>;
@@ -39,9 +36,11 @@ function asNonNegInt(value: unknown): number | undefined {
   return undefined;
 }
 
-function readPaginationMeta(
-  record: Record<string, unknown> | null,
-): { page?: number; limit?: number; total?: number } {
+function readPaginationMeta(record: Record<string, unknown> | null): {
+  page?: number;
+  limit?: number;
+  total?: number;
+} {
   if (!record) return {};
 
   const nested =
@@ -130,10 +129,7 @@ export function normalizePaginatedList<T>(
 }
 
 /** Pick a nested entity from `{ [key]: T }` create/update responses. */
-export function pickNamedEntity<T>(
-  payload: unknown,
-  key: string,
-): T | null {
+export function pickNamedEntity<T>(payload: unknown, key: string): T | null {
   if (!payload || typeof payload !== "object") return null;
   const record = payload as Record<string, unknown>;
   const value = record[key];

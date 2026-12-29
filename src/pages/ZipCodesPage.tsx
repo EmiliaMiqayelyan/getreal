@@ -58,7 +58,8 @@ const WEEKDAY_OPTIONS = WEEKDAYS.map((day) => ({
 const GRID =
   "grid grid-cols-[minmax(100px,0.7fr)_minmax(120px,1fr)_minmax(90px,0.6fr)_minmax(140px,1fr)_48px] items-center gap-x-4";
 
-const BODY = "min-w-0 truncate text-[13px] leading-[18px] font-medium text-[#111118]";
+const BODY =
+  "min-w-0 truncate text-[13px] leading-[18px] font-medium text-[#111118]";
 const LINK_BLUE = "#3B82F6";
 
 function parseZipCodesInput(raw: string): string[] {
@@ -140,9 +141,8 @@ export default function ZipCodesPage() {
   const [dayFormError, setDayFormError] = useState<string | undefined>();
 
   const [pendingDelete, setPendingDelete] = useState<ApiZipCode | null>(null);
-  const [pendingDayDelete, setPendingDayDelete] = useState<ApiDeliveryDay | null>(
-    null,
-  );
+  const [pendingDayDelete, setPendingDayDelete] =
+    useState<ApiDeliveryDay | null>(null);
 
   const loadDeliveryDays = useCallback(async () => {
     if (!apiConfigured) {
@@ -185,7 +185,14 @@ export default function ZipCodesPage() {
         if (!signal.aborted) setLoading(false);
       }
     },
-    [apiConfigured, debouncedQuery, loadDeliveryDays, notifyApiError, page, pageSize],
+    [
+      apiConfigured,
+      debouncedQuery,
+      loadDeliveryDays,
+      notifyApiError,
+      page,
+      pageSize,
+    ],
   );
 
   const [searchForPage, setSearchForPage] = useState(debouncedQuery);
@@ -194,9 +201,12 @@ export default function ZipCodesPage() {
     setPage(1);
   }
 
-  useAbortableEffect((signal) => {
-    void loadRows(signal);
-  }, [loadRows]);
+  useAbortableEffect(
+    (signal) => {
+      void loadRows(signal);
+    },
+    [loadRows],
+  );
 
   const visibleRows = useMemo(() => {
     if (!dayFilter) return rows;
@@ -371,7 +381,8 @@ export default function ZipCodesPage() {
     if (!pendingDelete) return;
     const target = pendingDelete;
     const key = target.id || target.zipCode;
-    if (!key) throw new Error("This zip code is not linked to a server record.");
+    if (!key)
+      throw new Error("This zip code is not linked to a server record.");
 
     await zipCodesApi.remove(key);
     showSuccess("Zip code deleted.");
@@ -404,10 +415,7 @@ export default function ZipCodesPage() {
     setTotal(result.total);
   }
 
-  const parsedPreview = useMemo(
-    () => parseZipCodesInput(zipInput),
-    [zipInput],
-  );
+  const parsedPreview = useMemo(() => parseZipCodesInput(zipInput), [zipInput]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#FAFAFA]">
@@ -536,7 +544,9 @@ export default function ZipCodesPage() {
                   {canCreate ? (
                     <Select
                       value={(row.deliveryDay || "").toLowerCase()}
-                      onChange={(value) => void changeZipDeliveryDay(row, value)}
+                      onChange={(value) =>
+                        void changeZipDeliveryDay(row, value)
+                      }
                       options={dayOptions}
                       aria-label={`Delivery day for ${row.zipCode}`}
                       size="sm"
@@ -566,7 +576,6 @@ export default function ZipCodesPage() {
                 No zip codes found
               </div>
             ) : null}
-
           </ScrollTable>
         )}
         {!loading ? (

@@ -83,11 +83,10 @@ export const itemsApi = {
       signal: params.signal,
       preserveEnvelope: true,
     }).then((payload) =>
-      normalizePaginatedList<ApiItem>(
-        payload,
-        ["items", "data", "results"],
-        { page, limit },
-      ),
+      normalizePaginatedList<ApiItem>(payload, ["items", "data", "results"], {
+        page,
+        limit,
+      }),
     );
   },
 

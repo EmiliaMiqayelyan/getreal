@@ -83,7 +83,7 @@ export function DatePicker({
         <Calendar
           size={INPUT_LEADING_ICON_SIZE}
           strokeWidth={2}
-          className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-foreground"
+          className="text-foreground pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2"
         />
         <span className={cn(!value && "text-[#111118]")}>
           {value ? formatTriggerLabel(value) : placeholder}

@@ -17,7 +17,9 @@ type DistributorLinked = {
 };
 
 function sourceRenameMap(sources: Source[], previousSources: Source[]) {
-  const previousById = new Map(previousSources.map((source) => [source.id, source]));
+  const previousById = new Map(
+    previousSources.map((source) => [source.id, source]),
+  );
   const renames = new Map<string, string>();
 
   for (const source of sources) {

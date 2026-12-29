@@ -453,7 +453,8 @@ function mergeCustomerProfile(
     bottleCredit: mapped.bottleCredit ?? current.bottleCredit,
     zip: mapped.zip,
     deliveryDay: mapped.deliveryDay || current.deliveryDay,
-    deliveryDayOverride: mapped.deliveryDayOverride ?? current.deliveryDayOverride,
+    deliveryDayOverride:
+      mapped.deliveryDayOverride ?? current.deliveryDayOverride,
     secondStreet: mapped.secondStreet ?? current.secondStreet,
     secondApt: mapped.secondApt ?? current.secondApt,
     secondCity: mapped.secondCity ?? current.secondCity,
@@ -514,7 +515,8 @@ function OrderDetailDrawer({
   const handoffNotes = packingByCode[selectedOrder.id]?.packingNotes?.trim();
   const order = {
     ...selectedOrder,
-    packingNotes: selectedOrder.packingNotes?.trim() || handoffNotes || undefined,
+    packingNotes:
+      selectedOrder.packingNotes?.trim() || handoffNotes || undefined,
   };
   const address = parseAddress(order.deliveryAddress || customer.fullAddress);
 
@@ -792,7 +794,9 @@ function CustomerOrdersPanel({
 }) {
   if (loading && customer.orders.length === 0) {
     return (
-      <div className={cn("border-t border-[#00000014] bg-[#FBF9F9]", SUB_ROW_PAD)}>
+      <div
+        className={cn("border-t border-[#00000014] bg-[#FBF9F9]", SUB_ROW_PAD)}
+      >
         <AppLoader
           variant="section"
           label="Loading details"
@@ -926,7 +930,9 @@ function CustomerOrdersPanel({
                   </span>
                 </div>
                 <div aria-hidden />
-                <div className="font-semibold">{currency(order.orderPrice)}</div>
+                <div className="font-semibold">
+                  {currency(order.orderPrice)}
+                </div>
                 <div className="text-right text-[13px] font-medium text-[#155DFC]">
                   View
                 </div>
@@ -1115,8 +1121,8 @@ function CustomerTable({
                       aria-label={open ? "Collapse" : "Expand"}
                       aria-expanded={open}
                       onClick={() => {
-                    if (canViewDetails) onToggle(customer.id);
-                  }}
+                        if (canViewDetails) onToggle(customer.id);
+                      }}
                       className="relative z-[1] flex justify-self-start"
                     >
                       <ChevronRight
@@ -1131,8 +1137,8 @@ function CustomerTable({
                     <button
                       type="button"
                       onClick={() => {
-                    if (canViewDetails) onToggle(customer.id);
-                  }}
+                        if (canViewDetails) onToggle(customer.id);
+                      }}
                       className="text-left"
                     >
                       <IdPill>{customer.id}</IdPill>
@@ -1342,9 +1348,7 @@ export default function CustomersPage() {
         const mine = orders
           .filter((order) => orderBelongsToCustomer(order, customer))
           .map((order, index) => mapApiOrderToCustomerOrder(order, index))
-          .sort((left, right) =>
-            right.orderDate.localeCompare(left.orderDate),
-          );
+          .sort((left, right) => right.orderDate.localeCompare(left.orderDate));
         loadedCustomerOrders.current.add(expandedId);
         setCustomers((current) =>
           current.map((row) =>
@@ -1353,7 +1357,8 @@ export default function CustomersPage() {
         );
       })
       .catch((error) => {
-        if (!cancelled) notifyApiError(error, "Failed to load customer orders.");
+        if (!cancelled)
+          notifyApiError(error, "Failed to load customer orders.");
       })
       .finally(() => {
         if (!cancelled) {

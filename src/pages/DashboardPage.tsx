@@ -85,7 +85,10 @@ function DashboardFilter({
         <span>{display}</span>
         <ChevronDown
           size={14}
-          className={cn("text-[#9A9A9A] transition-transform", open && "rotate-180")}
+          className={cn(
+            "text-[#9A9A9A] transition-transform",
+            open && "rotate-180",
+          )}
         />
       </button>
 

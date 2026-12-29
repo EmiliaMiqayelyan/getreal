@@ -5,10 +5,7 @@ import {
   isApiConfigured,
   setAuthToken,
 } from "@/lib/api";
-import {
-  mapApiRoleToAppRole,
-  usernameToLoginEmail,
-} from "@/lib/api/session";
+import { mapApiRoleToAppRole, usernameToLoginEmail } from "@/lib/api/session";
 import type { RolePermissions } from "@/types/admin";
 import {
   ADMIN_ROLE_PERMISSIONS,
@@ -127,7 +124,9 @@ function decodeJwtPayload(token: string): Record<string, unknown> | null {
   if (!segment) return null;
   try {
     const padded = segment.replace(/-/g, "+").replace(/_/g, "/");
-    const json = atob(padded.padEnd(padded.length + ((4 - (padded.length % 4)) % 4), "="));
+    const json = atob(
+      padded.padEnd(padded.length + ((4 - (padded.length % 4)) % 4), "="),
+    );
     const parsed = JSON.parse(json) as unknown;
     return parsed && typeof parsed === "object"
       ? (parsed as Record<string, unknown>)
@@ -178,8 +177,10 @@ export function getSessionProfile(): SessionProfile {
     return token ? decodeJwtPayload(token) : null;
   })();
   const tokenPermissions = apiPermissionNames(payload?.permissions);
-  const tokenRole = typeof payload?.role === "string" ? payload.role : undefined;
-  const tokenEmail = typeof payload?.email === "string" ? payload.email : undefined;
+  const tokenRole =
+    typeof payload?.role === "string" ? payload.role : undefined;
+  const tokenEmail =
+    typeof payload?.email === "string" ? payload.email : undefined;
   const tokenId = typeof payload?.id === "string" ? payload.id : undefined;
   return {
     id: tokenId || stored?.id,
@@ -194,7 +195,8 @@ export function getSessionProfile(): SessionProfile {
 
 function formatRoleLabel(role: string): string {
   const normalized = role.trim().toLowerCase();
-  if (normalized === "admin" || normalized.includes("super")) return "Super Admin";
+  if (normalized === "admin" || normalized.includes("super"))
+    return "Super Admin";
   return role
     .trim()
     .replace(/[_-]+/g, " ")
@@ -213,7 +215,9 @@ export function getSessionPermissionNames(): string[] {
   if (!isAuthenticated()) return [];
   if (!isApiConfigured()) {
     if (getRole() === "warehouse") return [...WAREHOUSE_API_PERMISSIONS];
-    return [...new Set([...Object.values(API_PERMISSION_FOR), "manage:orders"])];
+    return [
+      ...new Set([...Object.values(API_PERMISSION_FOR), "manage:orders"]),
+    ];
   }
   return getSessionProfile().permissions;
 }
@@ -344,8 +348,7 @@ function extractLoginUser(response: unknown): {
 }
 
 export type LoginResult =
-  | { ok: true; role: AppRole }
-  | { ok: false; message: string };
+  { ok: true; role: AppRole } | { ok: false; message: string };
 
 /**
  * Authenticate against the backend when VITE_API_URL is set.

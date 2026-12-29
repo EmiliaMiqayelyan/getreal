@@ -1,16 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import {
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  Package,
-} from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Package } from "lucide-react";
 
 import { DeliveryDateCalendar } from "@/components/orders/DeliveryDateCalendar";
 import { OrderDetailPanel } from "@/components/orders/OrderDetailPanel";
 import { Header } from "@/components/layout/AdminHeader";
-import { DateNavButton, CalendarIcon, DATE_NAV_GROUP } from "@/components/shared/DateNavButton";
+import {
+  DateNavButton,
+  CalendarIcon,
+  DATE_NAV_GROUP,
+} from "@/components/shared/DateNavButton";
 import {
   DeliveryDateChip,
   DATE_CHIP_ROW,
@@ -81,9 +80,7 @@ function packerManagerApiLive() {
 
 const PAGE_LIMIT = 100;
 
-function listAllPages<T>(
-  load: (page: number) => Promise<PaginatedResult<T>>,
-) {
+function listAllPages<T>(load: (page: number) => Promise<PaginatedResult<T>>) {
   return collectPaginated((page) => load(page), PAGE_LIMIT);
 }
 
@@ -230,7 +227,10 @@ function packerNameFromOrder(order: ApiOrder) {
 }
 
 function packerCodeFromUser(user: ApiUser) {
-  const raw = user as ApiUser & { packerCode?: string | null; staffCode?: string | null };
+  const raw = user as ApiUser & {
+    packerCode?: string | null;
+    staffCode?: string | null;
+  };
   return (
     raw.userCode?.trim() ||
     raw.packerCode?.trim() ||
@@ -290,7 +290,7 @@ function withLiveAssignment(
   return {
     ...order,
     packerId: cleared ? undefined : (handoff.packerId ?? order.packerId),
-    packerName: cleared ? undefined : (handoff.packerName || order.packerName),
+    packerName: cleared ? undefined : handoff.packerName || order.packerName,
     packingStartedAt: handoff.packingStartedAt ?? order.packingStartedAt,
     coolerReadyAt:
       handoff.coolerReadyAt ?? handoff.packedAt ?? order.coolerReadyAt,
@@ -638,13 +638,13 @@ export default function PackerManagerPage() {
         <div className={DATE_CHIP_ROW}>
           <div ref={chipRowRef} className={DATE_CHIP_SCROLL}>
             {deliveryChips.map((chip) => (
-                <DeliveryDateChip
-                  key={chip.id}
-                  label={chip.label}
-                  count={chip.count}
-                  active={activeDateId === chip.id}
-                  onClick={() => setActiveDateId(chip.id)}
-                />
+              <DeliveryDateChip
+                key={chip.id}
+                label={chip.label}
+                count={chip.count}
+                active={activeDateId === chip.id}
+                onClick={() => setActiveDateId(chip.id)}
+              />
             ))}
           </div>
 
@@ -656,10 +656,7 @@ export default function PackerManagerPage() {
             >
               <ChevronLeft size={14} />
             </DateNavButton>
-            <DateNavButton
-              aria-label="Next dates"
-              onClick={() => cycleChip(1)}
-            >
+            <DateNavButton aria-label="Next dates" onClick={() => cycleChip(1)}>
               <ChevronRight size={14} />
             </DateNavButton>
             <DateNavButton
@@ -690,145 +687,154 @@ export default function PackerManagerPage() {
         {loading ? (
           <AppLoader variant="table" label="Loading orders" className="mt-4" />
         ) : (
-        <>
-        <ScrollTable fill minWidth={960} className="mt-4">
-          <div
-            className={cn(
-              ROW_GRID,
-              MUTED_HEADER,
-              PINNED_HEADER,
-              "h-10 border-b border-[#00000014]",
-            )}
-          >
-            <div>Customer Order ID</div>
-            <div>Assign Packer</div>
-            <div>Packing Started</div>
-            <div>Cooler Ready</div>
-            <div>Loaded</div>
-          </div>
-
-          {listWindow.visible.map((order) => {
-            const assigned = packersWithWorkload.find(
-              (packer) => packer.id === order.packerId,
-            );
-            const packerLabel =
-              assigned?.name ?? order.packerName ?? "Assign Packer";
-            const assignLocked = Boolean(order.packingStartedAt);
-            const canOpenAssign = canAssign && !assignLocked;
-
-            return (
+          <>
+            <ScrollTable fill minWidth={960} className="mt-4">
               <div
-                key={order.id}
                 className={cn(
                   ROW_GRID,
-                  "min-h-[88px] border-b border-[#00000014] py-4 last:border-b-0",
+                  MUTED_HEADER,
+                  PINNED_HEADER,
+                  "h-10 border-b border-[#00000014]",
                 )}
               >
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (canViewCustomer) setSelectedOrderId(order.id);
-                  }}
-                  className="min-w-0 text-left"
-                >
-                  <div className="flex items-center gap-1 text-[14px] font-semibold text-[#111118]">
-                    {order.customer}
-                    {canViewCustomer ? (
-                      <ChevronRight size={14} className="text-[#A9A9A9]" />
-                    ) : null}
-                  </div>
-                  <div className="mt-1.5 flex items-center gap-2">
-                    <IdPill>{order.code}</IdPill>
-                    <span className="text-[12px] text-[#8A8A8A]">
-                      {itemLabel(order.itemCount)}
-                    </span>
-                  </div>
-                </button>
+                <div>Customer Order ID</div>
+                <div>Assign Packer</div>
+                <div>Packing Started</div>
+                <div>Cooler Ready</div>
+                <div>Loaded</div>
+              </div>
 
-                <div>
-                  <button
-                    type="button"
-                    disabled={!canOpenAssign || savingCode === order.code}
-                    aria-busy={savingCode === order.code}
-                    aria-haspopup={canOpenAssign ? "listbox" : undefined}
-                    aria-expanded={
-                      canOpenAssign
-                        ? assignMenu?.orderId === order.id
-                        : undefined
-                    }
-                    title={
-                      !canAssign
-                        ? "You don't have permission to assign a packer"
-                        : assignLocked
-                          ? "Packing has started. The packer can't be changed."
-                          : "Assign packer"
-                    }
-                    onClick={(event) => {
-                      if (!canOpenAssign) return;
-                      const anchor = event.currentTarget;
-                      setAssignMenu((current) =>
-                        current?.orderId === order.id
-                          ? null
-                          : {
-                              orderId: order.id,
-                              code: order.code,
-                              anchor,
-                            },
-                      );
-                    }}
+              {listWindow.visible.map((order) => {
+                const assigned = packersWithWorkload.find(
+                  (packer) => packer.id === order.packerId,
+                );
+                const packerLabel =
+                  assigned?.name ?? order.packerName ?? "Assign Packer";
+                const assignLocked = Boolean(order.packingStartedAt);
+                const canOpenAssign = canAssign && !assignLocked;
+
+                return (
+                  <div
+                    key={order.id}
                     className={cn(
-                      "inline-flex h-9 max-w-full items-center gap-2 rounded-[10px] border border-[#00000014] bg-white px-3 text-[13px] text-[#111118] disabled:cursor-not-allowed",
-                      savingCode === order.code
-                        ? "pointer-events-none"
-                        : "disabled:opacity-60",
+                      ROW_GRID,
+                      "min-h-[88px] border-b border-[#00000014] py-4 last:border-b-0",
                     )}
                   >
-                    {savingCode === order.code ? (
-                      <ButtonSpinner />
-                    ) : (
-                      <Package size={14} className="shrink-0 text-[#8A8A8A]" />
-                    )}
-                    <span className="truncate">{packerLabel}</span>
-                    <ChevronDown size={13} className="shrink-0 text-[#8A8A8A]" />
-                  </button>
-                  {canOpenAssign && assignMenu?.orderId === order.id ? (
-                    <AssignPackerMenu
-                      anchor={assignMenu.anchor}
-                      packers={packersWithWorkload}
-                      selectedPackerId={order.packerId}
-                      onClose={() => setAssignMenu(null)}
-                      onChoose={(packer) => handleAssign(order.code, packer)}
-                    />
-                  ) : null}
-                </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (canViewCustomer) setSelectedOrderId(order.id);
+                      }}
+                      className="min-w-0 text-left"
+                    >
+                      <div className="flex items-center gap-1 text-[14px] font-semibold text-[#111118]">
+                        {order.customer}
+                        {canViewCustomer ? (
+                          <ChevronRight size={14} className="text-[#A9A9A9]" />
+                        ) : null}
+                      </div>
+                      <div className="mt-1.5 flex items-center gap-2">
+                        <IdPill>{order.code}</IdPill>
+                        <span className="text-[12px] text-[#8A8A8A]">
+                          {itemLabel(order.itemCount)}
+                        </span>
+                      </div>
+                    </button>
 
-                <div className="text-[13px] text-[#111118]">
-                  {displayOperationalTimestamp(order.packingStartedAt) ?? ""}
-                </div>
-                <div className="text-[13px] text-[#111118]">
-                  {displayOperationalTimestamp(order.coolerReadyAt) ?? ""}
-                </div>
-                <div className="text-[13px] text-[#111118]">
-                  {displayOperationalTimestamp(order.loadedAt) ?? ""}
-                </div>
+                    <div>
+                      <button
+                        type="button"
+                        disabled={!canOpenAssign || savingCode === order.code}
+                        aria-busy={savingCode === order.code}
+                        aria-haspopup={canOpenAssign ? "listbox" : undefined}
+                        aria-expanded={
+                          canOpenAssign
+                            ? assignMenu?.orderId === order.id
+                            : undefined
+                        }
+                        title={
+                          !canAssign
+                            ? "You don't have permission to assign a packer"
+                            : assignLocked
+                              ? "Packing has started. The packer can't be changed."
+                              : "Assign packer"
+                        }
+                        onClick={(event) => {
+                          if (!canOpenAssign) return;
+                          const anchor = event.currentTarget;
+                          setAssignMenu((current) =>
+                            current?.orderId === order.id
+                              ? null
+                              : {
+                                  orderId: order.id,
+                                  code: order.code,
+                                  anchor,
+                                },
+                          );
+                        }}
+                        className={cn(
+                          "inline-flex h-9 max-w-full items-center gap-2 rounded-[10px] border border-[#00000014] bg-white px-3 text-[13px] text-[#111118] disabled:cursor-not-allowed",
+                          savingCode === order.code
+                            ? "pointer-events-none"
+                            : "disabled:opacity-60",
+                        )}
+                      >
+                        {savingCode === order.code ? (
+                          <ButtonSpinner />
+                        ) : (
+                          <Package
+                            size={14}
+                            className="shrink-0 text-[#8A8A8A]"
+                          />
+                        )}
+                        <span className="truncate">{packerLabel}</span>
+                        <ChevronDown
+                          size={13}
+                          className="shrink-0 text-[#8A8A8A]"
+                        />
+                      </button>
+                      {canOpenAssign && assignMenu?.orderId === order.id ? (
+                        <AssignPackerMenu
+                          anchor={assignMenu.anchor}
+                          packers={packersWithWorkload}
+                          selectedPackerId={order.packerId}
+                          onClose={() => setAssignMenu(null)}
+                          onChoose={(packer) =>
+                            handleAssign(order.code, packer)
+                          }
+                        />
+                      ) : null}
+                    </div>
+
+                    <div className="text-[13px] text-[#111118]">
+                      {displayOperationalTimestamp(order.packingStartedAt) ??
+                        ""}
+                    </div>
+                    <div className="text-[13px] text-[#111118]">
+                      {displayOperationalTimestamp(order.coolerReadyAt) ?? ""}
+                    </div>
+                    <div className="text-[13px] text-[#111118]">
+                      {displayOperationalTimestamp(order.loadedAt) ?? ""}
+                    </div>
+                  </div>
+                );
+              })}
+            </ScrollTable>
+            <PaginationBar
+              page={listWindow.page}
+              total={listWindow.total}
+              pageSize={listWindow.pageSize}
+              onPageChange={listWindow.setPage}
+              onPageSizeChange={listWindow.setPageSize}
+            />
+
+            {!rows.length ? (
+              <div className="mt-4 rounded-[10px] border border-[#00000014] bg-white px-6 py-12 text-center text-[14px] text-[#8A8A8A]">
+                No orders match your filters.
               </div>
-            );
-            })}
-        </ScrollTable>
-        <PaginationBar
-          page={listWindow.page}
-          total={listWindow.total}
-          pageSize={listWindow.pageSize}
-          onPageChange={listWindow.setPage}
-          onPageSizeChange={listWindow.setPageSize}
-        />
-
-        {!rows.length ? (
-          <div className="mt-4 rounded-[10px] border border-[#00000014] bg-white px-6 py-12 text-center text-[14px] text-[#8A8A8A]">
-            No orders match your filters.
-          </div>
-        ) : null}
-        </>
+            ) : null}
+          </>
         )}
       </div>
 

@@ -43,9 +43,7 @@ function writeStoredMap(map: StoredLimitMap) {
 }
 
 function storageKeys(...ids: Array<string | null | undefined>): string[] {
-  return [
-    ...new Set(ids.map((id) => id?.trim()).filter(Boolean)),
-  ] as string[];
+  return [...new Set(ids.map((id) => id?.trim()).filter(Boolean))] as string[];
 }
 
 /** Persist the admin setting locally as a fallback if the products API omits the field. */

@@ -44,9 +44,12 @@ function nextDeliveryStart(
   capacity: number,
   weekdays: Set<number>,
 ) {
-  const visible = customerDeliveryChips(start, capacity, new Map(), weekdays).map(
-    (chip) => chip.id,
-  );
+  const visible = customerDeliveryChips(
+    start,
+    capacity,
+    new Map(),
+    weekdays,
+  ).map((chip) => chip.id);
   if (visible.includes(activeDateId)) return start;
   return centeredDeliveryStart(activeDateId, capacity, weekdays);
 }
@@ -97,8 +100,7 @@ export function useWeekChipWindow(
     : range.capacity === capacity
       ? nextStart(range.start, activeDateId, capacity)
       : centeredStart(activeDateId, capacity);
-  const start =
-    floor != null && unclamped < floor ? floor : unclamped;
+  const start = floor != null && unclamped < floor ? floor : unclamped;
   if (start !== range.start || capacity !== range.capacity) {
     setRange({ start, capacity });
   }

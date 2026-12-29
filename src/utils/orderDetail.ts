@@ -129,9 +129,7 @@ function unavailableLinePrice(record: ApiUnavailableOrderItem) {
   return readNumber(record.unitPrice) ?? 0;
 }
 
-export function orderUnavailableItems(
-  order: ApiOrder,
-): UnavailableOrderItem[] {
+export function orderUnavailableItems(order: ApiOrder): UnavailableOrderItem[] {
   const raw = order as ApiOrder & Record<string, unknown>;
   const rows =
     order.unavailableItems ??
@@ -223,7 +221,10 @@ export function readReturnedBottles(order: ApiOrder) {
   );
 }
 
-export function orderAmountDueDollars(order: ApiOrder, lines: OrderDetailItem[]) {
+export function orderAmountDueDollars(
+  order: ApiOrder,
+  lines: OrderDetailItem[],
+) {
   const subtotal = orderTotalDollars(order, lines);
   const credit = centsToDollars(readBottleCreditAppliedCents(order));
   return Math.max(0, subtotal - credit);
@@ -233,7 +234,9 @@ function orderCustomerRecord(order: ApiOrder) {
   const raw = order as ApiOrder & { customer?: unknown; user?: unknown };
   const users = order.users;
   if (Array.isArray(users)) {
-    const match = users.find((entry) => entry?.id && entry.id === order.customerId);
+    const match = users.find(
+      (entry) => entry?.id && entry.id === order.customerId,
+    );
     return asRecord(match ?? users[0]);
   }
   return asRecord(users) ?? asRecord(raw.customer) ?? asRecord(raw.user);
@@ -269,7 +272,11 @@ export function readOrderCustomer(order: ApiOrder) {
 
 export function readPackingDraft(order: ApiOrder) {
   const raw = order as ApiOrder & Record<string, unknown>;
-  const draft = order.packingDraft ?? order.packing_draft ?? raw.packingDraft ?? raw.packing_draft;
+  const draft =
+    order.packingDraft ??
+    order.packing_draft ??
+    raw.packingDraft ??
+    raw.packing_draft;
   const record = asRecord(draft);
   const items = Array.isArray(record?.items) ? record.items : [];
   return {

@@ -63,7 +63,8 @@ export function createPlacedOrderFromReviewGroup(
 ): PlacedOrder {
   const apiOrderId = group.orderId?.trim();
   return {
-    id: apiOrderId || `placed-${group.distributor}-${group.source}-${Date.now()}`,
+    id:
+      apiOrderId || `placed-${group.distributor}-${group.source}-${Date.now()}`,
     recordId: apiOrderId,
     deliveryId,
     distributor: group.distributor,
@@ -139,9 +140,7 @@ export function alignCreatedPlacedOrders(
     deliveryDate?: string;
   },
 ): PlacedOrder[] {
-  const ids = new Set(
-    [...createdIds].map((id) => id.trim()).filter(Boolean),
-  );
+  const ids = new Set([...createdIds].map((id) => id.trim()).filter(Boolean));
   if (ids.size === 0) return orders;
 
   return orders.map((order) => {
@@ -194,7 +193,10 @@ export function mergePlacedOrdersForDisplay(
       ...new Set(members.map((entry) => entry.deliveryId).filter(Boolean)),
     ];
     const items = members.flatMap((entry) => entry.items);
-    const totalPrice = members.reduce((sum, entry) => sum + entry.totalPrice, 0);
+    const totalPrice = members.reduce(
+      (sum, entry) => sum + entry.totalPrice,
+      0,
+    );
 
     return {
       ...first,

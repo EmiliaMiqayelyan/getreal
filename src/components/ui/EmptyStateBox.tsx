@@ -18,8 +18,8 @@ export function EmptyStateBox({
       className={cn(
         "text-muted flex min-h-[88px] items-center justify-center rounded-xl px-4 py-6 text-center text-sm",
         variant === "dashed" &&
-          "border border-dashed border-border bg-[#fafbfc]",
-        variant === "solid" && "border border-border bg-white",
+          "border-border border border-dashed bg-[#fafbfc]",
+        variant === "solid" && "border-border border bg-white",
         className,
       )}
     >

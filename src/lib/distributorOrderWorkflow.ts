@@ -135,7 +135,10 @@ function dateIdFromAggregateEntry(
  * Calendar days that have customer orders, exactly as the server groups them,
  * so each one can be sent back as `?deliveryDate=`.
  */
-export function aggregateDemandDayIds(demand: AggregateDemand, today = new Date()) {
+export function aggregateDemandDayIds(
+  demand: AggregateDemand,
+  today = new Date(),
+) {
   return [
     ...new Set(
       (demand.dates ?? [])
@@ -295,9 +298,7 @@ export function mapAggregateDemand(input: {
           const catalogItem = findCatalogItem(itemId, itemCode, itemIndex);
           const sourcePer =
             catalogItem?.sourcePer ??
-            inferSourcePer(
-              item.buyingUnit || item.singleItemUnit || item.unit,
-            );
+            inferSourcePer(item.buyingUnit || item.singleItemUnit || item.unit);
           const piecesPerCase =
             sourcePer === "Case"
               ? Math.max(

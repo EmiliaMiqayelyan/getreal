@@ -12,7 +12,10 @@ type PaginationBarProps = {
   className?: string;
 };
 
-function pageWindow(page: number, totalPages: number): Array<number | "ellipsis"> {
+function pageWindow(
+  page: number,
+  totalPages: number,
+): Array<number | "ellipsis"> {
   if (totalPages <= 7) {
     return Array.from({ length: totalPages }, (_, index) => index + 1);
   }

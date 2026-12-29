@@ -58,7 +58,7 @@ export function OrderDetailPanel({
       <div className="flex items-start justify-between gap-4 border-b border-[#ECECEC] px-4 pt-4 pb-4 sm:px-6">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex h-5 w-max shrink-0 items-center rounded-[6px] bg-[#F3F4F6] px-1.5 font-mono text-[11px] font-medium leading-none whitespace-nowrap text-[#99A1AF]">
+            <span className="inline-flex h-5 w-max shrink-0 items-center rounded-[6px] bg-[#F3F4F6] px-1.5 font-mono text-[11px] leading-none font-medium whitespace-nowrap text-[#99A1AF]">
               {order.id}
             </span>
             <span className="text-[12px]">
@@ -103,54 +103,56 @@ export function OrderDetailPanel({
               className="min-h-[96px] rounded-none border-0 bg-white py-6"
             />
           ) : (
-          order.items.map((item, itemIndex) => {
-            const label = item.name;
-            const sourceLabel = item.sourceName.trim();
-            const lineTotal = currency(item.qty * item.unitPrice);
-            return (
-              <div key={`${order.id}-${itemIndex}`}>
-                <div className="space-y-1 border-b border-[#E6E6E8] bg-white px-4 py-3 text-[13px] text-[#111118] sm:hidden">
-                  <div className="font-medium break-words">{label}</div>
-                  {sourceLabel ? (
-                    <div className="text-[12px] text-[#8A8A8A]">{sourceLabel}</div>
-                  ) : null}
-                  <div className="flex flex-wrap gap-x-3 text-[12px] text-[#6D6F7B]">
-                    <span>Qty {item.qty}</span>
-                    <span>
-                      {currency(item.unitPrice)}
-                      {item.unit ? ` / ${item.unit}` : ""}
-                    </span>
-                    <span className="font-semibold text-[#111118]">
-                      {lineTotal}
-                    </span>
-                  </div>
-                </div>
-                <div
-                  className={cn(
-                    DETAIL_COLUMNS,
-                    "hidden border-b border-[#E6E6E8] bg-white py-3 text-[13px] text-[#111118] sm:grid",
-                  )}
-                >
-                  <div className="min-w-0">
-                    <div className="break-words">{label}</div>
+            order.items.map((item, itemIndex) => {
+              const label = item.name;
+              const sourceLabel = item.sourceName.trim();
+              const lineTotal = currency(item.qty * item.unitPrice);
+              return (
+                <div key={`${order.id}-${itemIndex}`}>
+                  <div className="space-y-1 border-b border-[#E6E6E8] bg-white px-4 py-3 text-[13px] text-[#111118] sm:hidden">
+                    <div className="font-medium break-words">{label}</div>
                     {sourceLabel ? (
-                      <div className="mt-0.5 break-words text-[12px] text-[#8A8A8A]">
+                      <div className="text-[12px] text-[#8A8A8A]">
                         {sourceLabel}
                       </div>
                     ) : null}
+                    <div className="flex flex-wrap gap-x-3 text-[12px] text-[#6D6F7B]">
+                      <span>Qty {item.qty}</span>
+                      <span>
+                        {currency(item.unitPrice)}
+                        {item.unit ? ` / ${item.unit}` : ""}
+                      </span>
+                      <span className="font-semibold text-[#111118]">
+                        {lineTotal}
+                      </span>
+                    </div>
                   </div>
-                  <div>{item.qty}</div>
-                  <div className="whitespace-nowrap">
-                    <span>{currency(item.unitPrice)}</span>
-                    {item.unit ? (
-                      <span className="text-[#9AA0A6]"> / {item.unit}</span>
-                    ) : null}
+                  <div
+                    className={cn(
+                      DETAIL_COLUMNS,
+                      "hidden border-b border-[#E6E6E8] bg-white py-3 text-[13px] text-[#111118] sm:grid",
+                    )}
+                  >
+                    <div className="min-w-0">
+                      <div className="break-words">{label}</div>
+                      {sourceLabel ? (
+                        <div className="mt-0.5 text-[12px] break-words text-[#8A8A8A]">
+                          {sourceLabel}
+                        </div>
+                      ) : null}
+                    </div>
+                    <div>{item.qty}</div>
+                    <div className="whitespace-nowrap">
+                      <span>{currency(item.unitPrice)}</span>
+                      {item.unit ? (
+                        <span className="text-[#9AA0A6]"> / {item.unit}</span>
+                      ) : null}
+                    </div>
+                    <div className="text-right font-bold">{lineTotal}</div>
                   </div>
-                  <div className="text-right font-bold">{lineTotal}</div>
                 </div>
-              </div>
-            );
-          })
+              );
+            })
           )}
           {order.bottleCreditApplied ? (
             <div className="flex items-center justify-between border-b border-[#E6E6E8] bg-white px-4 py-3 text-[13px] text-[#111118]">

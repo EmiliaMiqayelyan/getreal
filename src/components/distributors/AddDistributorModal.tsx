@@ -273,61 +273,61 @@ export function AddDistributorModal({
     setSaving(true);
     try {
       const formattedContacts = contacts.map((contact) => ({
-      ...contact,
-      phone: formatPhone(contact.phone),
-    }));
-    const primary =
-      formattedContacts.find((contact) => contact.primary) ??
-      formattedContacts[0] ??
-      null;
-    const deliveryDays = WEEK_DAYS.filter((day) => days.includes(day)).map(
-      (day) => ({
-        day,
-        time: dayTimes[day] ?? "08:00",
-      }),
-    );
-    const delivery = formatDeliveryLabel(deliveryDays);
-    const contactName = primary
-      ? `${primary.firstName} ${primary.lastName}`.trim() || "—"
-      : "—";
+        ...contact,
+        phone: formatPhone(contact.phone),
+      }));
+      const primary =
+        formattedContacts.find((contact) => contact.primary) ??
+        formattedContacts[0] ??
+        null;
+      const deliveryDays = WEEK_DAYS.filter((day) => days.includes(day)).map(
+        (day) => ({
+          day,
+          time: dayTimes[day] ?? "08:00",
+        }),
+      );
+      const delivery = formatDeliveryLabel(deliveryDays);
+      const contactName = primary
+        ? `${primary.firstName} ${primary.lastName}`.trim() || "—"
+        : "—";
 
-    const addressParts = {
-      street: street.trim(),
-      apt: apt.trim(),
-      city: city.trim(),
-      state: state.trim().toUpperCase(),
-      zip: zip.trim(),
-    };
+      const addressParts = {
+        street: street.trim(),
+        apt: apt.trim(),
+        city: city.trim(),
+        state: state.trim().toUpperCase(),
+        zip: zip.trim(),
+      };
 
-    // Saved documents may still be shown by the parent; stop owning them.
-    for (const doc of docs) {
-      if (doc.url) ownedBlobUrlsRef.current.delete(doc.url);
-    }
-    await onSave?.({
-      id: distributor?.id ?? "",
-      name: name.trim(),
-      paymentTerms: payment,
-      contact: contactName,
-      phone: primary?.phone || "—",
-      location: formatCityState(addressParts.city, addressParts.state) || "—",
-      fullAddress: formatFullAddress(addressParts),
-      ...addressParts,
-      delivery: [delivery.days, delivery.time].filter(Boolean).join(" "),
-      deliveryDays,
-      documents: docs.map((doc) => ({
-        id: doc.id,
-        name: doc.name,
-        size: doc.size,
-        url: doc.url,
-        file: doc.file ?? uploadedFilesRef.current.get(doc.id),
-      })),
-      notes,
-      contacts: formattedContacts,
-      categories: distributor?.categories ?? [],
-      items: distributor?.items ?? 0,
-      docs: docs.length ? String(docs.length) : null,
-      products: distributor?.products ?? [],
-    });
+      // Saved documents may still be shown by the parent; stop owning them.
+      for (const doc of docs) {
+        if (doc.url) ownedBlobUrlsRef.current.delete(doc.url);
+      }
+      await onSave?.({
+        id: distributor?.id ?? "",
+        name: name.trim(),
+        paymentTerms: payment,
+        contact: contactName,
+        phone: primary?.phone || "—",
+        location: formatCityState(addressParts.city, addressParts.state) || "—",
+        fullAddress: formatFullAddress(addressParts),
+        ...addressParts,
+        delivery: [delivery.days, delivery.time].filter(Boolean).join(" "),
+        deliveryDays,
+        documents: docs.map((doc) => ({
+          id: doc.id,
+          name: doc.name,
+          size: doc.size,
+          url: doc.url,
+          file: doc.file ?? uploadedFilesRef.current.get(doc.id),
+        })),
+        notes,
+        contacts: formattedContacts,
+        categories: distributor?.categories ?? [],
+        items: distributor?.items ?? 0,
+        docs: docs.length ? String(docs.length) : null,
+        products: distributor?.products ?? [],
+      });
     } catch {
       // Parent reports the error. Keep the form open.
     } finally {
@@ -915,7 +915,10 @@ export function AddDistributorModal({
                         link.download = doc.name;
                         link.click();
                         // Revoking right after click() can cancel the download.
-                        window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+                        window.setTimeout(
+                          () => URL.revokeObjectURL(url),
+                          60_000,
+                        );
                       }}
                       className="text-[#8A8A8A] hover:text-[#111118]"
                     >
@@ -926,7 +929,10 @@ export function AddDistributorModal({
                       aria-label="Remove document"
                       onClick={() => {
                         uploadedFilesRef.current.delete(doc.id);
-                        if (doc.url && ownedBlobUrlsRef.current.delete(doc.url)) {
+                        if (
+                          doc.url &&
+                          ownedBlobUrlsRef.current.delete(doc.url)
+                        ) {
                           URL.revokeObjectURL(doc.url);
                         }
                         setDocs((current) =>
@@ -973,7 +979,11 @@ export function AddDistributorModal({
             <Button variant="ghost" onClick={handleClose}>
               Cancel
             </Button>
-            <Button variant="dark" loading={saving} onClick={() => void handleSave()}>
+            <Button
+              variant="dark"
+              loading={saving}
+              onClick={() => void handleSave()}
+            >
               {isEdit ? "Save Distributor" : "Create Distributor"}
             </Button>
           </div>

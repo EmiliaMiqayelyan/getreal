@@ -112,7 +112,10 @@ function upsertCreatedItem(current: Item[], savedItem: Item): Item[] {
 
 /** Keep a just-saved row on the first page of its new category tab. */
 function placeSavedItemFirst(current: Item[], savedItem: Item): Item[] {
-  return [savedItem, ...current.filter((row) => !sameSavedItem(row, savedItem))];
+  return [
+    savedItem,
+    ...current.filter((row) => !sameSavedItem(row, savedItem)),
+  ];
 }
 
 function promoteLinkedProducts(
@@ -432,8 +435,8 @@ export default function ItemsPage() {
       : undefined;
   const clientFiltersActive = Boolean(
     (distributorFilter && !selectedDistributorId) ||
-      (sourceFilter && !selectedSourceId) ||
-      (subcategoryFilter && !selectedSubcategoryId),
+    (sourceFilter && !selectedSourceId) ||
+    (subcategoryFilter && !selectedSubcategoryId),
   );
   const clientPaged = !apiConfigured || clientFiltersActive;
   const rows = apiConfigured
@@ -690,7 +693,11 @@ export default function ItemsPage() {
             : row,
         ),
       );
-      persistLimitOrderQuantityToInventory(!enabled, target.id, target.recordId);
+      persistLimitOrderQuantityToInventory(
+        !enabled,
+        target.id,
+        target.recordId,
+      );
       notifyApiError(
         new Error("This product is not linked to a server record."),
         "Failed to update inventory limit.",
@@ -797,9 +804,7 @@ export default function ItemsPage() {
     setItems((current) => {
       if (!previous) return upsertCreatedItem(current, saved);
       if (!classificationChanged) {
-        return current.map((row) =>
-          row.id === previous.id ? saved : row,
-        );
+        return current.map((row) => (row.id === previous.id ? saved : row));
       }
       return placeSavedItemFirst(current, saved);
     });
@@ -822,7 +827,6 @@ export default function ItemsPage() {
       setSubcategoryFilter("");
     }
   }
-
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#FAFAFA]">
@@ -1214,7 +1218,8 @@ export default function ItemsPage() {
                     ...item,
                     id: editing.id,
                     recordId: mapped.recordId ?? editing.recordId,
-                    photos: mapped.photos.length > 0 ? mapped.photos : item.photos,
+                    photos:
+                      mapped.photos.length > 0 ? mapped.photos : item.photos,
                   };
                 } else {
                   const created = await itemsApi.create(payload);
@@ -1223,7 +1228,8 @@ export default function ItemsPage() {
                     ...item,
                     id: mapped.id || item.id,
                     recordId: mapped.recordId,
-                    photos: mapped.photos.length > 0 ? mapped.photos : item.photos,
+                    photos:
+                      mapped.photos.length > 0 ? mapped.photos : item.photos,
                   };
                 }
 

@@ -144,7 +144,9 @@ export function InventoryEditLotModal({
         </div>
 
         <div className="px-7 pt-5 pb-2">
-          <p className="text-[15px] font-semibold text-[#111118]">{productName}</p>
+          <p className="text-[15px] font-semibold text-[#111118]">
+            {productName}
+          </p>
           <div className="mt-2 grid grid-cols-[88px_1fr] gap-y-1 text-[13px]">
             <span className="text-[#6B7180]">Distributor:</span>
             <span className="text-[#111118]">{distributor || "—"}</span>

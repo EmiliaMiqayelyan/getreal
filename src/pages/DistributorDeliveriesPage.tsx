@@ -276,7 +276,9 @@ function RejectReasonPopover({
   });
   const [photoTaken, setPhotoTaken] = useState(hasPhoto);
   const [photoError, setPhotoError] = useState(false);
-  const [photoMessage, setPhotoMessage] = useState("Problem photo is required.");
+  const [photoMessage, setPhotoMessage] = useState(
+    "Problem photo is required.",
+  );
 
   // Parents pass an inline onClose; a ref keeps the listeners from re-subscribing every render.
   const onCloseRef = useRef(onClose);
@@ -578,7 +580,9 @@ function readDeliveryName(delivery: ApiDelivery) {
   if (delivery.distributor && typeof delivery.distributor === "object") {
     return delivery.distributor.name?.trim() || "Distributor";
   }
-  return delivery.distributorName?.trim() || delivery.name?.trim() || "Distributor";
+  return (
+    delivery.distributorName?.trim() || delivery.name?.trim() || "Distributor"
+  );
 }
 
 function readLineText(value: unknown) {
@@ -702,10 +706,7 @@ function mapDelivery(delivery: ApiDelivery, index: number): DeliveryOrder {
       id: line.id || `${productId || code}-${lineIndex + 1}`,
       productId,
       catalogItemId: lineCatalogItemId(line),
-      itemCode:
-        line.itemCode?.trim() ||
-        line.itemId?.trim() ||
-        "",
+      itemCode: line.itemCode?.trim() || line.itemId?.trim() || "",
       name: lineDisplayName(line),
       category: line.categoryName?.trim() || line.category?.trim() || "Items",
       quantity,
@@ -1156,202 +1157,202 @@ function CheckOrderView({
         {detailsLoading ? (
           <AppLoader variant="table" label="Loading items" />
         ) : (
-        <div className="space-y-6">
-          {categories.map(([category, items]) => (
-            <section key={category}>
-              <h2 className="mb-3 text-[16px] font-semibold text-[#111118]">
-                {category}
-              </h2>
-              <ScrollTable minWidth={1000} className="rounded-[12px]">
-                <div
-                  className={cn(
-                    PINNED_HEADER,
-                    TABLE_HEADER,
-                    "h-10 whitespace-nowrap border-b border-b-[#00000014] border-l-[3px] border-l-transparent",
-                    col,
-                  )}
-                >
-                  <span>Item Name</span>
-                  <span>Qty</span>
-                  <span>Unit</span>
-                  <span>Expiration Date</span>
-                  <span>
-                    Item ID
-                    <span className="text-danger"> *</span>
-                  </span>
-                  <span aria-hidden />
-                  <span className="text-right">Actions</span>
-                </div>
+          <div className="space-y-6">
+            {categories.map(([category, items]) => (
+              <section key={category}>
+                <h2 className="mb-3 text-[16px] font-semibold text-[#111118]">
+                  {category}
+                </h2>
+                <ScrollTable minWidth={1000} className="rounded-[12px]">
+                  <div
+                    className={cn(
+                      PINNED_HEADER,
+                      TABLE_HEADER,
+                      "h-10 border-b border-l-[3px] border-b-[#00000014] border-l-transparent whitespace-nowrap",
+                      col,
+                    )}
+                  >
+                    <span>Item Name</span>
+                    <span>Qty</span>
+                    <span>Unit</span>
+                    <span>Expiration Date</span>
+                    <span>
+                      Item ID
+                      <span className="text-danger"> *</span>
+                    </span>
+                    <span aria-hidden />
+                    <span className="text-right">Actions</span>
+                  </div>
 
-                {items.map((item) => {
-                  const state = checks[item.id] ?? {
-                    status: readOnly ? item.receivingStatus : "pending",
-                    expiration: readOnly ? item.expiration : "",
-                    itemId: item.itemCode,
-                    reason: readOnly ? item.rejectReason : undefined,
-                    photoUrl: readOnly ? item.evidenceUrl : undefined,
-                  };
-                  return (
-                    <div
-                      key={item.id}
-                      className={cn(
-                        "relative border-b border-b-[#00000014] border-l-[3px] border-l-transparent bg-white py-3.5 last:border-b-0",
-                        col,
-                        state.status === "accepted" && "border-l-[#2F8F4E]",
-                        state.status === "rejected" && "border-l-[#F57850]",
-                      )}
-                    >
-                      <span className="min-w-0 truncate text-[13px] text-[#111118]">
-                        {item.name}
-                      </span>
-                      <span className="whitespace-nowrap text-[13px] font-semibold text-[#111118]">
-                        {item.quantity}
-                      </span>
-                      <span className="min-w-0 truncate whitespace-nowrap text-[13px] font-bold text-[#111118]">
-                        {item.unit || "—"}
-                      </span>
-                      <div className="min-w-0">
-                        <ExpirationDatePicker
-                          value={state.expiration}
-                          readOnly={readOnly}
-                          onChange={(expiration) =>
-                            updateCheck(item.id, { expiration })
-                          }
-                        />
-                      </div>
-                      <div className="flex min-w-0 items-center gap-x-3">
-                        {readOnly ? (
-                          <span className="inline-flex h-10 w-[132px] shrink-0 items-center rounded-[8px] border border-[#00000014] bg-[#F9FAFB] px-3 font-mono text-[13px] text-[#111118]">
-                            {state.itemId}
-                          </span>
-                        ) : (
-                          <input
-                            type="text"
-                            value={state.itemId}
-                            onChange={(event) =>
-                              updateCheck(item.id, {
-                                itemId: event.target.value,
+                  {items.map((item) => {
+                    const state = checks[item.id] ?? {
+                      status: readOnly ? item.receivingStatus : "pending",
+                      expiration: readOnly ? item.expiration : "",
+                      itemId: item.itemCode,
+                      reason: readOnly ? item.rejectReason : undefined,
+                      photoUrl: readOnly ? item.evidenceUrl : undefined,
+                    };
+                    return (
+                      <div
+                        key={item.id}
+                        className={cn(
+                          "relative border-b border-l-[3px] border-b-[#00000014] border-l-transparent bg-white py-3.5 last:border-b-0",
+                          col,
+                          state.status === "accepted" && "border-l-[#2F8F4E]",
+                          state.status === "rejected" && "border-l-[#F57850]",
+                        )}
+                      >
+                        <span className="min-w-0 truncate text-[13px] text-[#111118]">
+                          {item.name}
+                        </span>
+                        <span className="text-[13px] font-semibold whitespace-nowrap text-[#111118]">
+                          {item.quantity}
+                        </span>
+                        <span className="min-w-0 truncate text-[13px] font-bold whitespace-nowrap text-[#111118]">
+                          {item.unit || "—"}
+                        </span>
+                        <div className="min-w-0">
+                          <ExpirationDatePicker
+                            value={state.expiration}
+                            readOnly={readOnly}
+                            onChange={(expiration) =>
+                              updateCheck(item.id, { expiration })
+                            }
+                          />
+                        </div>
+                        <div className="flex min-w-0 items-center gap-x-3">
+                          {readOnly ? (
+                            <span className="inline-flex h-10 w-[132px] shrink-0 items-center rounded-[8px] border border-[#00000014] bg-[#F9FAFB] px-3 font-mono text-[13px] text-[#111118]">
+                              {state.itemId}
+                            </span>
+                          ) : (
+                            <input
+                              type="text"
+                              value={state.itemId}
+                              onChange={(event) =>
+                                updateCheck(item.id, {
+                                  itemId: event.target.value,
+                                })
+                              }
+                              className="h-10 w-[132px] shrink-0 rounded-[8px] border border-[#00000014] bg-white px-3 text-[13px] text-[#111118] outline-none"
+                            />
+                          )}
+                          <button
+                            type="button"
+                            className="inline-flex h-10 shrink-0 items-center text-[13px] font-medium"
+                            style={{ color: LINK_BLUE }}
+                            onClick={() =>
+                              printItemLabel({
+                                itemName: item.name,
+                                itemId: state.itemId || item.itemCode,
+                                deliveryId: order.id,
+                                distributor: order.distributor,
+                                expiration: state.expiration,
                               })
                             }
-                            className="h-10 w-[132px] shrink-0 rounded-[8px] border border-[#00000014] bg-white px-3 text-[13px] text-[#111118] outline-none"
-                          />
-                        )}
-                        <button
-                          type="button"
-                          className="inline-flex h-10 shrink-0 items-center text-[13px] font-medium"
-                          style={{ color: LINK_BLUE }}
-                          onClick={() =>
-                            printItemLabel({
-                              itemName: item.name,
-                              itemId: state.itemId || item.itemCode,
-                              deliveryId: order.id,
-                              distributor: order.distributor,
-                              expiration: state.expiration,
-                            })
-                          }
-                        >
-                          Print
-                        </button>
-                      </div>
-                      <span aria-hidden />
-                      <div className="flex items-center justify-end gap-x-4 whitespace-nowrap">
-                        {readOnly ? (
-                          state.status === "accepted" ? (
-                            <span className="inline-flex size-8 items-center justify-center rounded-full bg-[#2F8F4E] text-white">
-                              <Check size={14} strokeWidth={3} />
-                            </span>
-                          ) : state.status === "rejected" ? (
-                            <div className="flex items-center gap-2">
-                              {state.reason ? (
-                                <span className="text-[12px] font-medium text-[#E25B5B]">
-                                  {state.reason}
+                          >
+                            Print
+                          </button>
+                        </div>
+                        <span aria-hidden />
+                        <div className="flex items-center justify-end gap-x-4 whitespace-nowrap">
+                          {readOnly ? (
+                            state.status === "accepted" ? (
+                              <span className="inline-flex size-8 items-center justify-center rounded-full bg-[#2F8F4E] text-white">
+                                <Check size={14} strokeWidth={3} />
+                              </span>
+                            ) : state.status === "rejected" ? (
+                              <div className="flex items-center gap-2">
+                                {state.reason ? (
+                                  <span className="text-[12px] font-medium text-[#E25B5B]">
+                                    {state.reason}
+                                  </span>
+                                ) : null}
+                                <span className="inline-flex size-8 items-center justify-center rounded-full bg-[#E25B5B] text-white">
+                                  <X size={14} strokeWidth={3} />
                                 </span>
-                              ) : null}
+                              </div>
+                            ) : (
+                              <span className="text-[12px] text-[#8A8A8A]">
+                                —
+                              </span>
+                            )
+                          ) : state.status === "accepted" ? (
+                            <>
+                              <button
+                                type="button"
+                                className="inline-flex h-10 items-center text-[13px] font-medium"
+                                style={{ color: LINK_BLUE }}
+                                onClick={() =>
+                                  updateCheck(item.id, {
+                                    status: "pending",
+                                    reason: undefined,
+                                  })
+                                }
+                              >
+                                Reject
+                              </button>
+                              <span className="inline-flex size-8 items-center justify-center rounded-full bg-[#2F8F4E] text-white">
+                                <Check size={14} strokeWidth={3} />
+                              </span>
+                            </>
+                          ) : state.status === "rejected" ? (
+                            <>
+                              <button
+                                type="button"
+                                className="inline-flex h-10 items-center text-[13px] font-medium"
+                                style={{ color: LINK_BLUE }}
+                                onClick={() =>
+                                  updateCheck(item.id, {
+                                    status: "accepted",
+                                    reason: undefined,
+                                  })
+                                }
+                              >
+                                Accept
+                              </button>
                               <span className="inline-flex size-8 items-center justify-center rounded-full bg-[#E25B5B] text-white">
                                 <X size={14} strokeWidth={3} />
                               </span>
-                            </div>
+                            </>
                           ) : (
-                            <span className="text-[12px] text-[#8A8A8A]">
-                              —
-                            </span>
-                          )
-                        ) : state.status === "accepted" ? (
-                          <>
-                            <button
-                              type="button"
-                              className="inline-flex h-10 items-center text-[13px] font-medium"
-                              style={{ color: LINK_BLUE }}
-                              onClick={() =>
-                                updateCheck(item.id, {
-                                  status: "pending",
-                                  reason: undefined,
-                                })
-                              }
-                            >
-                              Reject
-                            </button>
-                            <span className="inline-flex size-8 items-center justify-center rounded-full bg-[#2F8F4E] text-white">
-                              <Check size={14} strokeWidth={3} />
-                            </span>
-                          </>
-                        ) : state.status === "rejected" ? (
-                          <>
-                            <button
-                              type="button"
-                              className="inline-flex h-10 items-center text-[13px] font-medium"
-                              style={{ color: LINK_BLUE }}
-                              onClick={() =>
-                                updateCheck(item.id, {
-                                  status: "accepted",
-                                  reason: undefined,
-                                })
-                              }
-                            >
-                              Accept
-                            </button>
-                            <span className="inline-flex size-8 items-center justify-center rounded-full bg-[#E25B5B] text-white">
-                              <X size={14} strokeWidth={3} />
-                            </span>
-                          </>
-                        ) : (
-                          <>
-                            <button
-                              type="button"
-                              className="inline-flex h-10 items-center text-[13px] font-medium"
-                              style={{ color: LINK_BLUE }}
-                              onClick={(event) => {
-                                if (rejectFor === item.id) {
-                                  setRejectFor(null);
-                                  setRejectAnchor(null);
-                                } else {
-                                  setRejectFor(item.id);
-                                  setRejectAnchor(event.currentTarget);
+                            <>
+                              <button
+                                type="button"
+                                className="inline-flex h-10 items-center text-[13px] font-medium"
+                                style={{ color: LINK_BLUE }}
+                                onClick={(event) => {
+                                  if (rejectFor === item.id) {
+                                    setRejectFor(null);
+                                    setRejectAnchor(null);
+                                  } else {
+                                    setRejectFor(item.id);
+                                    setRejectAnchor(event.currentTarget);
+                                  }
+                                }}
+                              >
+                                Reject
+                              </button>
+                              <button
+                                type="button"
+                                className="inline-flex h-10 items-center text-[13px] font-medium"
+                                style={{ color: LINK_BLUE }}
+                                onClick={() =>
+                                  updateCheck(item.id, { status: "accepted" })
                                 }
-                              }}
-                            >
-                              Reject
-                            </button>
-                            <button
-                              type="button"
-                              className="inline-flex h-10 items-center text-[13px] font-medium"
-                              style={{ color: LINK_BLUE }}
-                              onClick={() =>
-                                updateCheck(item.id, { status: "accepted" })
-                              }
-                            >
-                              Accept
-                            </button>
-                          </>
-                        )}
+                              >
+                                Accept
+                              </button>
+                            </>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </ScrollTable>
-            </section>
-          ))}
-        </div>
+                    );
+                  })}
+                </ScrollTable>
+              </section>
+            ))}
+          </div>
         )}
       </div>
 
@@ -1645,14 +1646,7 @@ export default function DistributorDeliveriesPage() {
         matchesDistributor
       );
     });
-  }, [
-    activeTab,
-    chipCenter,
-    distributorFilter,
-    orders,
-    productFilter,
-    search,
-  ]);
+  }, [activeTab, chipCenter, distributorFilter, orders, productFilter, search]);
 
   const listWindow = usePagedList(
     filtered,
@@ -1927,63 +1921,63 @@ export default function DistributorDeliveriesPage() {
 
       <div className="min-h-0 flex-1 overflow-y-auto bg-[#FAFAFA] px-4 py-5 md:px-7 md:py-5">
         {activeTab === "Orders" ? (
-        <div>
-        <p className="mb-2 text-[14px] font-semibold text-[#111118]">
-          Delivery date
-        </p>
-        <div className={DATE_CHIP_ROW}>
-          <div ref={chipRowRef} className={DATE_CHIP_SCROLL}>
-            {visibleChips.map((chip) => {
-              const active = chipCenter === chip.id;
-              return (
-                <DeliveryDateChip
-                  key={chip.id}
-                  label={chip.label}
-                  count={chip.count}
-                  active={active}
-                  onClick={() => selectDeliveryDate(chip.id)}
-                />
-              );
-            })}
-          </div>
+          <div>
+            <p className="mb-2 text-[14px] font-semibold text-[#111118]">
+              Delivery date
+            </p>
+            <div className={DATE_CHIP_ROW}>
+              <div ref={chipRowRef} className={DATE_CHIP_SCROLL}>
+                {visibleChips.map((chip) => {
+                  const active = chipCenter === chip.id;
+                  return (
+                    <DeliveryDateChip
+                      key={chip.id}
+                      label={chip.label}
+                      count={chip.count}
+                      active={active}
+                      onClick={() => selectDeliveryDate(chip.id)}
+                    />
+                  );
+                })}
+              </div>
 
-          <div className={cn("relative z-30 shrink-0", DATE_NAV_GROUP)}>
-            <DateNavButton
-              aria-label="Previous dates"
-              disabled={chipCenter <= earliestCarouselChipId(chipCenter)}
-              onClick={() => shiftChipWindow(-1)}
-            >
-              <ChevronLeft size={14} />
-            </DateNavButton>
-            <DateNavButton
-              aria-label="Next dates"
-              onClick={() => shiftChipWindow(1)}
-            >
-              <ChevronRight size={14} />
-            </DateNavButton>
-            <DateNavButton
-              aria-label="Open calendar"
-              aria-expanded={calendarOpen}
-              onClick={() => setCalendarOpen((open) => !open)}
-            >
-              <CalendarIcon />
-            </DateNavButton>
-            {calendarOpen ? (
-              <DeliveryDateCalendar
-                minDateId={earliestCarouselChipId(chipCenter)}
-                dateCounts={dateCounts}
-                deliveryWeekdays={WEDNESDAY_WEEKDAYS}
-                selectedDateId={chipCenter}
-                initialMonth={parseDeliveryDateId(chipCenter) ?? new Date()}
-                onSelectDate={(dateId) => {
-                  selectDeliveryDate(dateId);
-                }}
-                onClose={() => setCalendarOpen(false)}
-              />
-            ) : null}
+              <div className={cn("relative z-30 shrink-0", DATE_NAV_GROUP)}>
+                <DateNavButton
+                  aria-label="Previous dates"
+                  disabled={chipCenter <= earliestCarouselChipId(chipCenter)}
+                  onClick={() => shiftChipWindow(-1)}
+                >
+                  <ChevronLeft size={14} />
+                </DateNavButton>
+                <DateNavButton
+                  aria-label="Next dates"
+                  onClick={() => shiftChipWindow(1)}
+                >
+                  <ChevronRight size={14} />
+                </DateNavButton>
+                <DateNavButton
+                  aria-label="Open calendar"
+                  aria-expanded={calendarOpen}
+                  onClick={() => setCalendarOpen((open) => !open)}
+                >
+                  <CalendarIcon />
+                </DateNavButton>
+                {calendarOpen ? (
+                  <DeliveryDateCalendar
+                    minDateId={earliestCarouselChipId(chipCenter)}
+                    dateCounts={dateCounts}
+                    deliveryWeekdays={WEDNESDAY_WEEKDAYS}
+                    selectedDateId={chipCenter}
+                    initialMonth={parseDeliveryDateId(chipCenter) ?? new Date()}
+                    onSelectDate={(dateId) => {
+                      selectDeliveryDate(dateId);
+                    }}
+                    onClose={() => setCalendarOpen(false)}
+                  />
+                ) : null}
+              </div>
+            </div>
           </div>
-        </div>
-        </div>
         ) : null}
 
         <h2 className="mb-4 text-[20px] font-semibold tracking-tight text-[#111118]">
@@ -1993,198 +1987,200 @@ export default function DistributorDeliveriesPage() {
         {loading ? (
           <AppLoader variant="table" label="Loading deliveries" />
         ) : (
-        <>
-        <ScrollTable minWidth={920} className="rounded-[12px]">
-          <div>
-            <div
-              className={cn(
-                ROW_GRID,
-                PINNED_HEADER,
-                TABLE_HEADER,
-                "h-10 border-b border-[#00000014]",
-              )}
-            >
-              <div />
-              <div className="-ml-3">Distr. Order ID</div>
-              <div>Distributor</div>
-              <div>Order Date</div>
-              <div>Expected Delivery</div>
-              <div>Total Price</div>
-              <div aria-hidden />
-              <div>Action</div>
-            </div>
+          <>
+            <ScrollTable minWidth={920} className="rounded-[12px]">
+              <div>
+                <div
+                  className={cn(
+                    ROW_GRID,
+                    PINNED_HEADER,
+                    TABLE_HEADER,
+                    "h-10 border-b border-[#00000014]",
+                  )}
+                >
+                  <div />
+                  <div className="-ml-3">Distr. Order ID</div>
+                  <div>Distributor</div>
+                  <div>Order Date</div>
+                  <div>Expected Delivery</div>
+                  <div>Total Price</div>
+                  <div aria-hidden />
+                  <div>Action</div>
+                </div>
 
-            {listWindow.visible.map((order) => {
-              const open = expanded.has(order.id);
-              // After a reload only the server lines know about rejections.
-              const results =
-                itemResults[order.id] ??
-                (order.checked ? checksFromLines(order.items) : undefined);
+                {listWindow.visible.map((order) => {
+                  const open = expanded.has(order.id);
+                  // After a reload only the server lines know about rejections.
+                  const results =
+                    itemResults[order.id] ??
+                    (order.checked ? checksFromLines(order.items) : undefined);
 
-              return (
-                <div key={order.id} className="contents">
-                  <div
-                    className={cn(
-                      ROW_GRID,
-                      "border-b border-[#00000014] bg-white py-3.5",
-                    )}
-                  >
-                    <button
-                      type="button"
-                      aria-label={open ? "Collapse" : "Expand"}
-                      onClick={() => toggleExpanded(order.id)}
-                      className="flex items-center justify-self-start"
-                    >
-                      <ChevronDown
-                        size={15}
+                  return (
+                    <div key={order.id} className="contents">
+                      <div
                         className={cn(
-                          "shrink-0 transition-transform",
-                          open
-                            ? "rotate-0 text-[#E25B5B]"
-                            : "-rotate-90 text-[#6A6A6A]",
+                          ROW_GRID,
+                          "border-b border-[#00000014] bg-white py-3.5",
                         )}
-                      />
-                    </button>
+                      >
+                        <button
+                          type="button"
+                          aria-label={open ? "Collapse" : "Expand"}
+                          onClick={() => toggleExpanded(order.id)}
+                          className="flex items-center justify-self-start"
+                        >
+                          <ChevronDown
+                            size={15}
+                            className={cn(
+                              "shrink-0 transition-transform",
+                              open
+                                ? "rotate-0 text-[#E25B5B]"
+                                : "-rotate-90 text-[#6A6A6A]",
+                            )}
+                          />
+                        </button>
 
-                    <IdPill>{order.id}</IdPill>
-                    <span className="truncate text-[14px] font-semibold text-[#111118]">
-                      {order.distributor}
-                    </span>
-                    <span className="text-[13px] whitespace-nowrap text-[#4A4A4A]">
-                      {order.orderDate}
-                    </span>
-                    <span className="text-[13px] whitespace-nowrap text-[#4A4A4A]">
-                      {order.expectedDelivery}
-                    </span>
-                    <span className="text-[13px] font-semibold whitespace-nowrap text-[#111118]">
-                      {currency(order.totalPrice)}
-                    </span>
-                    <div aria-hidden />
-                    <div>
-                      {order.checked ? (
-                        <button
-                          type="button"
-                          onClick={() => setViewingId(order.id)}
-                          className="inline-flex h-8 items-center gap-1.5 rounded-[8px] px-2.5 text-[13px] font-medium"
-                          style={{ color: LINK_BLUE }}
-                        >
-                          View
-                          <span className="inline-flex size-4 items-center justify-center rounded-full bg-[#2F8F4E] text-white">
-                            <Check size={10} strokeWidth={3} />
-                          </span>
-                        </button>
-                      ) : canValidate ? (
-                        <button
-                          type="button"
-                          onClick={() => setCheckingId(order.id)}
-                          className="inline-flex h-8 items-center rounded-[8px] px-2.5 text-[13px] font-medium"
-                          style={{ color: LINK_BLUE }}
-                        >
-                          Validate
-                        </button>
+                        <IdPill>{order.id}</IdPill>
+                        <span className="truncate text-[14px] font-semibold text-[#111118]">
+                          {order.distributor}
+                        </span>
+                        <span className="text-[13px] whitespace-nowrap text-[#4A4A4A]">
+                          {order.orderDate}
+                        </span>
+                        <span className="text-[13px] whitespace-nowrap text-[#4A4A4A]">
+                          {order.expectedDelivery}
+                        </span>
+                        <span className="text-[13px] font-semibold whitespace-nowrap text-[#111118]">
+                          {currency(order.totalPrice)}
+                        </span>
+                        <div aria-hidden />
+                        <div>
+                          {order.checked ? (
+                            <button
+                              type="button"
+                              onClick={() => setViewingId(order.id)}
+                              className="inline-flex h-8 items-center gap-1.5 rounded-[8px] px-2.5 text-[13px] font-medium"
+                              style={{ color: LINK_BLUE }}
+                            >
+                              View
+                              <span className="inline-flex size-4 items-center justify-center rounded-full bg-[#2F8F4E] text-white">
+                                <Check size={10} strokeWidth={3} />
+                              </span>
+                            </button>
+                          ) : canValidate ? (
+                            <button
+                              type="button"
+                              onClick={() => setCheckingId(order.id)}
+                              className="inline-flex h-8 items-center rounded-[8px] px-2.5 text-[13px] font-medium"
+                              style={{ color: LINK_BLUE }}
+                            >
+                              Validate
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      {open ? (
+                        detailLoadingIds.has(order.id) ? (
+                          <div className="border-b border-[#00000014] bg-[#FBF9F9]">
+                            <AppLoader
+                              variant="section"
+                              label="Loading items"
+                              className="min-h-[96px] bg-transparent py-6"
+                            />
+                          </div>
+                        ) : (
+                          order.items.map((item, itemIndex) => {
+                            const result = results?.[item.id];
+                            const rejected = result?.status === "rejected";
+                            const hasPhoto = Boolean(
+                              result?.photoUrl || result?.photoName,
+                            );
+
+                            return (
+                              <div
+                                key={item.id}
+                                className={cn(
+                                  ROW_GRID,
+                                  "bg-[#FBF9F9] py-2.5 text-[13px]",
+                                  itemIndex < order.items.length - 1 &&
+                                    "border-b border-[#00000014]",
+                                )}
+                              >
+                                <div className="col-span-2 min-w-0 justify-self-start">
+                                  <IdPill>{item.itemCode}</IdPill>
+                                </div>
+                                <div
+                                  className={cn(
+                                    "min-w-0 truncate",
+                                    rejected
+                                      ? "text-[#E25B5B]"
+                                      : "text-[#111118]",
+                                  )}
+                                >
+                                  {item.name}
+                                </div>
+                                <div className="min-w-0 truncate text-[#8A8A8A]">
+                                  {item.source}
+                                </div>
+                                <div className="whitespace-nowrap text-[#111118]">
+                                  {item.quantity}
+                                  {item.unit ? ` ${item.unit}` : ""}
+                                </div>
+                                <div className="whitespace-nowrap">
+                                  {rejected && result?.reason ? (
+                                    <span className="font-medium text-[#E25B5B]">
+                                      Rejected · {result.reason}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[#111118]">
+                                      {item.priceLabel}
+                                    </span>
+                                  )}
+                                </div>
+                                <div aria-hidden />
+                                <div>
+                                  {rejected && hasPhoto ? (
+                                    <button
+                                      type="button"
+                                      className="inline-flex h-8 items-center rounded-[8px] px-2.5 text-[13px] font-medium"
+                                      style={{ color: LINK_BLUE }}
+                                      onClick={() =>
+                                        result
+                                          ? setImagePreview({ item, result })
+                                          : undefined
+                                      }
+                                    >
+                                      Image
+                                    </button>
+                                  ) : null}
+                                </div>
+                              </div>
+                            );
+                          })
+                        )
                       ) : null}
                     </div>
+                  );
+                })}
+
+                {!filtered.length ? (
+                  <div className="col-span-full px-4 py-12 text-center text-[14px] text-[#8A8A8A]">
+                    {activeTab === "Received"
+                      ? "No delivered orders yet."
+                      : "No deliveries match your filters."}
                   </div>
-
-                  {open ? (
-                    detailLoadingIds.has(order.id) ? (
-                      <div className="border-b border-[#00000014] bg-[#FBF9F9]">
-                        <AppLoader
-                          variant="section"
-                          label="Loading items"
-                          className="min-h-[96px] bg-transparent py-6"
-                        />
-                      </div>
-                    ) : (
-                    order.items.map((item, itemIndex) => {
-                        const result = results?.[item.id];
-                        const rejected = result?.status === "rejected";
-                        const hasPhoto = Boolean(
-                          result?.photoUrl || result?.photoName,
-                        );
-
-                        return (
-                          <div
-                            key={item.id}
-                            className={cn(
-                              ROW_GRID,
-                              "bg-[#FBF9F9] py-2.5 text-[13px]",
-                              itemIndex < order.items.length - 1 &&
-                                "border-b border-[#00000014]",
-                            )}
-                          >
-                            <div className="col-span-2 min-w-0 justify-self-start">
-                              <IdPill>{item.itemCode}</IdPill>
-                            </div>
-                            <div
-                              className={cn(
-                                "min-w-0 truncate",
-                                rejected ? "text-[#E25B5B]" : "text-[#111118]",
-                              )}
-                            >
-                              {item.name}
-                            </div>
-                            <div className="min-w-0 truncate text-[#8A8A8A]">
-                              {item.source}
-                            </div>
-                            <div className="whitespace-nowrap text-[#111118]">
-                              {item.quantity}
-                              {item.unit ? ` ${item.unit}` : ""}
-                            </div>
-                            <div className="whitespace-nowrap">
-                              {rejected && result?.reason ? (
-                                <span className="font-medium text-[#E25B5B]">
-                                  Rejected · {result.reason}
-                                </span>
-                              ) : (
-                                <span className="text-[#111118]">
-                                  {item.priceLabel}
-                                </span>
-                              )}
-                            </div>
-                            <div aria-hidden />
-                            <div>
-                              {rejected && hasPhoto ? (
-                                <button
-                                  type="button"
-                                  className="inline-flex h-8 items-center rounded-[8px] px-2.5 text-[13px] font-medium"
-                                  style={{ color: LINK_BLUE }}
-                                  onClick={() =>
-                                    result
-                                      ? setImagePreview({ item, result })
-                                      : undefined
-                                  }
-                                >
-                                  Image
-                                </button>
-                              ) : null}
-                            </div>
-                          </div>
-                        );
-                      })
-                    )
-                  ) : null}
-                </div>
-              );
-            })}
-
-            {!filtered.length ? (
-              <div className="col-span-full px-4 py-12 text-center text-[14px] text-[#8A8A8A]">
-                {activeTab === "Received"
-                  ? "No delivered orders yet."
-                  : "No deliveries match your filters."}
+                ) : null}
               </div>
-            ) : null}
-          </div>
-        </ScrollTable>
-        <PaginationBar
-          page={listWindow.page}
-          total={listWindow.total}
-          pageSize={listWindow.pageSize}
-          onPageChange={listWindow.setPage}
-          onPageSizeChange={listWindow.setPageSize}
-        />
-        </>
+            </ScrollTable>
+            <PaginationBar
+              page={listWindow.page}
+              total={listWindow.total}
+              pageSize={listWindow.pageSize}
+              onPageChange={listWindow.setPage}
+              onPageSizeChange={listWindow.setPageSize}
+            />
+          </>
         )}
 
         {imagePreview ? (

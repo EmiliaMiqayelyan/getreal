@@ -21,8 +21,8 @@ export function UnavailableOrderItems({
         Unavailable Items
       </h3>
       <p className="mb-3 text-[13px] text-[#6D6F7B]">
-        These products were not included in the order total, payment, packing, or
-        delivery.
+        These products were not included in the order total, payment, packing,
+        or delivery.
       </p>
       <div className="overflow-hidden rounded-[12px] border border-[#E6E6E8] bg-[#F7F7F8]">
         <div
@@ -47,7 +47,7 @@ export function UnavailableOrderItems({
             )}
           >
             <div className="min-w-0 sm:col-auto">
-              <div className="break-words font-medium text-[#6D6F7B]">
+              <div className="font-medium break-words text-[#6D6F7B]">
                 {item.name}
               </div>
               <div className="mt-1 text-[12px] text-[#9AA0A6] sm:hidden">

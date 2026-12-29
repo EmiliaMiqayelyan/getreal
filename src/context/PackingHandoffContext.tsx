@@ -76,7 +76,10 @@ export function PackingHandoffProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     try {
-      sessionStorage.setItem(HANDOFF_STORAGE_KEY, JSON.stringify(packingByCode));
+      sessionStorage.setItem(
+        HANDOFF_STORAGE_KEY,
+        JSON.stringify(packingByCode),
+      );
     } catch {
       // Session storage can be unavailable. The in-memory record still works.
     }
@@ -85,7 +88,8 @@ export function PackingHandoffProvider({ children }: { children: ReactNode }) {
   const upsertPacking = useCallback((update: PackingHandoffUpdate) => {
     setPackingByCode((current) => {
       const previous = current[update.orderCode];
-      const coolerReadyAt = update.coolerReadyAt ?? update.packedAt ?? previous?.coolerReadyAt;
+      const coolerReadyAt =
+        update.coolerReadyAt ?? update.packedAt ?? previous?.coolerReadyAt;
       const packedAt = update.packedAt ?? coolerReadyAt ?? previous?.packedAt;
       return {
         ...current,

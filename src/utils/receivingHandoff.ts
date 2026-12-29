@@ -1,5 +1,8 @@
 import type { Item } from "@/types/item";
-import type { ReceivingHandoffLine, ReceivingHandoffOrder } from "@/types/receiving";
+import type {
+  ReceivingHandoffLine,
+  ReceivingHandoffOrder,
+} from "@/types/receiving";
 import {
   catalogItemUuid,
   findCatalogItem,
@@ -8,16 +11,20 @@ import {
 import { calendarDayPart, parseApiDate } from "@/utils/deliveryCalendar";
 
 export function formatReceivedAt(date = new Date()) {
-  return date.toLocaleString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).replace(",", " ·");
+  return date
+    .toLocaleString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    })
+    .replace(",", " ·");
 }
 
-export function acceptedLinesOnly(order: ReceivingHandoffOrder): ReceivingHandoffOrder {
+export function acceptedLinesOnly(
+  order: ReceivingHandoffOrder,
+): ReceivingHandoffOrder {
   return {
     ...order,
     items: order.items.filter((item) => item.status === "accepted"),
@@ -71,7 +78,11 @@ export function handoffToStockSections(
 
   for (const item of items) {
     if (item.status !== "accepted") continue;
-    const linked = findCatalogItem(catalog, item.catalogItemId || item.itemId, item.itemName);
+    const linked = findCatalogItem(
+      catalog,
+      item.catalogItemId || item.itemId,
+      item.itemName,
+    );
     const group = parentCategory(linked?.category || item.category || "");
     const title = linked?.subcategory?.trim() || item.category?.trim() || group;
     const id = `${group}::${title}`;

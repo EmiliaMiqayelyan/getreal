@@ -1,13 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import {
-  Check,
-  ChevronDown,
-  ChevronRight,
-  Minus,
-  Plus,
-  X,
-} from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Minus, Plus, X } from "lucide-react";
 
 import { InventoryEditLotModal } from "@/components/inventory/InventoryEditLotModal";
 import { InventoryEditReasonPopover } from "@/components/inventory/InventoryEditReasonPopover";
@@ -335,24 +328,24 @@ function InventoryLocationCell({
         {location}
       </LocationHover>
       {canEdit ? (
-      <button
-        type="button"
-        aria-label="Edit location"
-        title="Edit location"
-        onClick={(event) => {
-          event.stopPropagation();
-          onEditLocation();
-        }}
-        className="relative z-10 inline-flex size-9 shrink-0 items-center justify-center rounded-[8px] bg-[#F5F5F3] opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
-      >
-        <img
-          src="/icons/change-location.png"
-          alt=""
-          width={16}
-          height={18}
-          className="opacity-70"
-        />
-      </button>
+        <button
+          type="button"
+          aria-label="Edit location"
+          title="Edit location"
+          onClick={(event) => {
+            event.stopPropagation();
+            onEditLocation();
+          }}
+          className="relative z-10 inline-flex size-9 shrink-0 items-center justify-center rounded-[8px] bg-[#F5F5F3] opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+        >
+          <img
+            src="/icons/change-location.png"
+            alt=""
+            width={16}
+            height={18}
+            className="opacity-70"
+          />
+        </button>
       ) : null}
     </div>
   );
@@ -1717,10 +1710,9 @@ export default function InventoryPage() {
               lots[lotEditTarget.lotIndex] = {
                 ...existing,
                 qty: Math.max(0, Math.round(lotEditQty)),
-                editReasons: mergeInventoryEditReasons(
-                  existing.editReasons,
-                  [entry],
-                ),
+                editReasons: mergeInventoryEditReasons(existing.editReasons, [
+                  entry,
+                ]),
               };
               return { ...product, lots };
             }),
@@ -2279,10 +2271,10 @@ export default function InventoryPage() {
                               <span className="col-span-4 truncate text-[14px] font-semibold tracking-normal text-[#111118] normal-case">
                                 {section.title}
                               </span>
-                              <span className="col-start-6 col-span-2 text-[11px] font-semibold tracking-[0.06em] text-[#8A8A8A] uppercase">
+                              <span className="col-span-2 col-start-6 text-[11px] font-semibold tracking-[0.06em] text-[#8A8A8A] uppercase">
                                 In Stock
                               </span>
-                              <span className="col-start-8 col-span-2 text-[11px] font-semibold tracking-[0.06em] text-[#8A8A8A] uppercase">
+                              <span className="col-span-2 col-start-8 text-[11px] font-semibold tracking-[0.06em] text-[#8A8A8A] uppercase">
                                 Date Receiving By
                               </span>
                             </div>

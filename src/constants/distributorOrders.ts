@@ -31,7 +31,4 @@ export const DELIVERED_ORDERS: DeliveredOrder[] = [];
 
 export const MANUAL_DISTRIBUTORS: readonly string[] = [];
 
-export const MANUAL_TIME_SLOTS = [
-  "06:00–08:00 AM",
-  "09:00–11:00 AM",
-] as const;
+export const MANUAL_TIME_SLOTS = ["06:00–08:00 AM", "09:00–11:00 AM"] as const;

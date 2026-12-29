@@ -18,9 +18,7 @@ export function CustomerSection({
     <section className="space-y-3">
       <h2 className="text-foreground text-[15px] font-semibold">
         {title}{" "}
-        <span className="font-semibold text-[#6B7180]">
-          ({displayCount})
-        </span>
+        <span className="font-semibold text-[#6B7180]">({displayCount})</span>
       </h2>
       <CustomerTable customers={customers} />
     </section>

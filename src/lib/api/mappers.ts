@@ -281,7 +281,8 @@ export function mapApiUserToAdminCustomer(
           ? "Regular"
           : "",
     deliveryDay:
-      user.deliveryDay?.trim() || weekdayName(user.nextDeliveryDate || user.deliveryDate),
+      user.deliveryDay?.trim() ||
+      weekdayName(user.nextDeliveryDate || user.deliveryDate),
     deliveryDayOverride: user.deliveryDayOverride?.trim() || undefined,
     zip: user.zipCode ?? undefined,
     secondStreet: user.secondAddress?.trim() || undefined,
@@ -290,7 +291,8 @@ export function mapApiUserToAdminCustomer(
     secondState: user.secondState?.trim() || undefined,
     secondZip: user.secondZipCode?.trim() || undefined,
     secondDeliveryDay: user.secondDeliveryDay?.trim() || undefined,
-    secondDeliveryDayOverride: user.secondDeliveryDayOverride?.trim() || undefined,
+    secondDeliveryDayOverride:
+      user.secondDeliveryDayOverride?.trim() || undefined,
     orders: [],
   };
 }
@@ -993,7 +995,12 @@ function readCategory(rule: ApiNotificationRule): PushNotification["category"] {
 
 function readWeekday(rule: ApiNotificationRule): number | null {
   const raw = rule.weekday ?? rule.dayOfWeek;
-  if (typeof raw === "number" && Number.isInteger(raw) && raw >= 0 && raw <= 6) {
+  if (
+    typeof raw === "number" &&
+    Number.isInteger(raw) &&
+    raw >= 0 &&
+    raw <= 6
+  ) {
     return raw;
   }
   if (typeof raw === "string" && raw.trim() !== "") {
@@ -1045,9 +1052,7 @@ function isWeeklyRule(rule: ApiNotificationRule): boolean {
   ) {
     return true;
   }
-  return (
-    readWeekday(rule) !== null && isScheduleBroadcastAction(rule)
-  );
+  return readWeekday(rule) !== null && isScheduleBroadcastAction(rule);
 }
 
 /**

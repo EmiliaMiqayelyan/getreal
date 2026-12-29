@@ -12,7 +12,9 @@ export function DateNavButton({
   type = "button",
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement>) {
-  return <button type={type} className={cn(DATE_NAV_BUTTON, className)} {...props} />;
+  return (
+    <button type={type} className={cn(DATE_NAV_BUTTON, className)} {...props} />
+  );
 }
 
 export function CalendarIcon({ size = 14 }: { size?: number }) {

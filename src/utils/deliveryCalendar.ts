@@ -10,7 +10,15 @@ const WEEKDAY_TO_INDEX: Record<string, number> = {
   Sat: 6,
 };
 
-export const CALENDAR_WEEKDAY_HEADERS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+export const CALENDAR_WEEKDAY_HEADERS = [
+  "Su",
+  "Mo",
+  "Tu",
+  "We",
+  "Th",
+  "Fr",
+  "Sa",
+];
 
 export function toDeliveryDateId(date: Date) {
   const year = date.getFullYear();
@@ -130,10 +138,7 @@ export function getDeliveryWeekdayIndices(
   return indices;
 }
 
-export function isDeliveryWeekday(
-  date: Date,
-  deliveryWeekdays: Set<number>,
-) {
+export function isDeliveryWeekday(date: Date, deliveryWeekdays: Set<number>) {
   return deliveryWeekdays.has(date.getDay());
 }
 
@@ -250,7 +255,11 @@ export type WednesdayOrderChip = {
 };
 
 /** Move a calendar-day id by `days`. Invalid ids start from `fallback`. */
-export function shiftDateId(dateId: string, days: number, fallback = new Date()) {
+export function shiftDateId(
+  dateId: string,
+  days: number,
+  fallback = new Date(),
+) {
   const date = parseDeliveryDateId(dateId) ?? startOfLocalDay(fallback);
   date.setDate(date.getDate() + days);
   return toDeliveryDateId(date);
