@@ -934,7 +934,7 @@ function readIsoTimestamp(value: unknown): string | null {
   return null;
 }
 
-/** Prefer an explicit last-sent field; fall back to schedule `updatedAt` once sent. */
+/** Read the live `lastSentAt` timestamp from a notification rule payload. */
 function readLastSentAt(rule: ApiNotificationRule): string | null {
   const record = rule as ApiNotificationRule & Record<string, unknown>;
   for (const key of [

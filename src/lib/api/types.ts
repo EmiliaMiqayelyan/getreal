@@ -278,6 +278,9 @@ export type ApiOrderItem = {
    */
   inventoryRecordId?: string | null;
   packed?: boolean;
+  /** Units already taken for this line, including a partial save. */
+  packedQuantity?: number | null;
+  packed_quantity?: number | null;
   /** Fridges with stock, earliest expiration first. */
   availableLocations?: ApiAvailableLocation[] | null;
   /** Units still available across every fridge. */
@@ -336,6 +339,8 @@ export type ApiOrder = {
     packerCode?: string | null;
   } | null;
   coolerId?: string | null;
+  /** Public cooler code assigned to the whole order, e.g. CLR-A02. */
+  coolerCode?: string | null;
   /** Live orders include the assigned cooler records, not only `coolerId`. */
   cooler?: ApiOrderCooler | null;
   coolers?: Array<ApiOrderCooler | string> | null;
@@ -501,7 +506,7 @@ export type ApiNotificationRule = {
   /** ISO datetime when the one-time broadcast should send. */
   scheduledFor?: string | null;
   isSent?: boolean;
-  /** ISO datetime of the most recent send. */
+  /** ISO datetime of the most recent send. Live API field: `lastSentAt`. */
   lastSentAt?: string | null;
   last_sent_at?: string | null;
   sentAt?: string | null;

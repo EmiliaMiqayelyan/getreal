@@ -38,7 +38,6 @@ import {
 } from "@/data/inventoryMock";
 import { getSessionUserName } from "@/lib/auth";
 import { inventoryApi, isApiConfigured, itemsApi } from "@/lib/api";
-import { buildInventoryPayload } from "@/lib/api/inventory";
 import { expirationTimestamp } from "@/lib/api/inventory";
 import { mapApiItemToItem } from "@/lib/api/mappers";
 import type { ApiInventory, ApiItem } from "@/lib/api/types";
@@ -1668,6 +1667,7 @@ export default function InventoryPage() {
         try {
           await inventoryApi.setQuantity(lot.recordId, {
             quantity: Math.max(0, Math.round(lotEditQty)),
+            previousQuantity: lot.qty,
             reason,
           });
           appendStoredInventoryEditReason(lot.recordId, nextEditReason(reason));
@@ -1726,18 +1726,16 @@ export default function InventoryPage() {
     if (liveInventory) {
       setSavingLotEdit(true);
       try {
-        const created = await inventoryApi.create(
-          buildInventoryPayload({
-            itemId,
-            quantity,
-            location,
-          }),
-        );
-        if (created.id) {
-          appendStoredInventoryEditReason(
-            created.id,
-            nextEditReason(reason),
-          );
+        const adjusted = await inventoryApi.adjustByItem({
+          itemId,
+          operation: "add",
+          quantity,
+          location,
+          reason,
+        });
+        const entry = nextEditReason(reason);
+        for (const record of adjusted?.records ?? []) {
+          if (record.id) appendStoredInventoryEditReason(record.id, entry);
         }
         await reloadInventoryRows();
         setExpanded((current) => new Set(current).add(lotEditProduct.id));

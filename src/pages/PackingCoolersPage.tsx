@@ -146,6 +146,7 @@ function orderCoolerTokens(order: ApiOrder) {
   const tokens = [
     ...(order.coolers ?? []).map(coolerToken),
     coolerToken(order.cooler),
+    order.coolerCode?.trim() || "",
     order.coolerId?.trim() || "",
   ].filter(Boolean);
   return [...new Set(tokens)];
@@ -161,6 +162,13 @@ function coolerUuid(token: string, options: PackingCoolerOption[]) {
   );
   if (match && isUuid(match.id)) return match.id;
   return isUuid(token) ? token : "";
+}
+
+function coolerCodeForSave(token: string, options: PackingCoolerOption[]) {
+  const match = options.find(
+    (option) => option.id === token || option.label === token,
+  );
+  return match?.label || token;
 }
 
 type LineWrite = {
@@ -229,26 +237,6 @@ function lineWrites(
     writes.push({ productId, coolerId, picks });
   }
   return writes;
-}
-
-/**
- * PATCH /orders/:id/cooler body. Each cooler lists the products packed into it.
- * A line selected into several coolers is included in each of those groups.
- */
-function coolerAssignments(
-  items: PackingLine[],
-  order: PackOrder,
-  coolerOptions: PackingCoolerOption[],
-): { coolerId: string; productIds: string[] }[] | string {
-  const token = orderCoolerToken(order);
-  if (!token) return "Select a cooler for this order.";
-  const coolerId = coolerUuid(token, coolerOptions);
-  if (!coolerId) return `Cooler ${token} has no server id.`;
-  const productIds = items
-    .map((item) => item.catalogItemId.trim())
-    .filter((id) => isUuid(id));
-  if (!productIds.length) return "This order has no items to assign.";
-  return [{ coolerId, productIds }];
 }
 
 function coolerAssigned(coolerId: string) {
@@ -699,7 +687,16 @@ function mapStandardOrder(
       !line.packed && line.productId
         ? (draftByProduct.get(line.productId) ?? [])
         : [];
-    const picks = savedPicks.length ? savedPicks : draftPicks;
+    let picks = savedPicks.length ? savedPicks : draftPicks;
+    const taken = line.packedQuantity ?? line.packed_quantity ?? 0;
+    if (!picks.length && taken > 0 && match.options[0]?.inventoryRecordId) {
+      picks = [
+        {
+          inventoryRecordId: match.options[0].inventoryRecordId,
+          quantity: taken,
+        },
+      ];
+    }
     const primaryId =
       picks[0]?.inventoryRecordId || line.inventoryRecordId?.trim() || "";
     const selected = primaryId
@@ -733,6 +730,7 @@ function mapStandardOrder(
     itemCount: items.length,
     deliveryDate: deliveryDate ? formatExpectedDelivery(deliveryDate) : "",
     deliveryDateId,
+    status: order.status,
     packingStartedAt: displayOperationalTimestamp(order.packingStartedAt),
     packedAt: displayOperationalTimestamp(order.coolerReadyAt),
     loadedAt: displayOperationalTimestamp(order.loadedAt),
@@ -1678,16 +1676,32 @@ export default function PackingCoolersPage() {
       const orderId = saved.recordId;
       try {
         let remote: ApiOrder | null = null;
-        const coolerId = coolerUuid(orderCoolerToken(saved), coolerOptions);
-        const draftItems = saved.items
-          .filter((item) => !item.packed)
+        const coolerToken = orderCoolerToken(saved);
+        const coolerId = coolerUuid(coolerToken, coolerOptions);
+        const coolerCode = coolerToken
+          ? coolerCodeForSave(coolerToken, coolerOptions)
+          : null;
+        const packingItems = saved.items.flatMap((item) => {
+          const productId = item.catalogItemId.trim();
+          if (!isUuid(productId)) return [];
+          const picks = lineAllocation(item);
+          const take = pickTotal(picks);
+          return [
+            {
+              productId,
+              take,
+              packedQuantity: take,
+              packed: item.packed,
+              ...(picks.length ? { picks } : {}),
+            },
+          ];
+        });
+        const draftItems = packingItems
+          .filter((item) => !item.packed && (item.picks?.length ?? 0) > 0)
           .map((item) => ({
-            productId: item.catalogItemId.trim(),
-            picks: lineAllocation(item),
-          }))
-          .filter(
-            (item) => isUuid(item.productId) && item.picks.length > 0,
-          );
+            productId: item.productId,
+            picks: item.picks ?? [],
+          }));
         saved = {
           ...saved,
           packingDraft: draftItems.length ? { items: draftItems } : undefined,
@@ -1696,11 +1710,13 @@ export default function PackingCoolersPage() {
         try {
           remote = await ordersApi.savePackingProgress(orderId, {
             packingNotes: saved.packingNotes?.trim() || null,
+            ...(coolerCode ? { coolerCode } : {}),
             ...(coolerId ? { coolerId } : {}),
-            items: draftItems,
+            items: packingItems,
           });
           saved = {
             ...saved,
+            status: remote?.status ?? "packing",
             packingStartedAt:
               displayOperationalTimestamp(remote?.packingStartedAt) ??
               saved.packingStartedAt ??
@@ -1721,19 +1737,12 @@ export default function PackingCoolersPage() {
             };
           }
 
-          if (orderCoolerToken(saved)) {
-            const assignment = coolerAssignments(
-              saved.items,
-              saved,
-              coolerOptions,
-            );
-            if (typeof assignment === "string") {
-              showError(assignment);
-              return false;
-            }
-            if (assignment.length) {
-              remote = await ordersApi.assignOrderCoolers(orderId, assignment);
-            }
+          if (coolerCode || coolerId) {
+            remote = await ordersApi.assignOrderCooler(orderId, {
+              ...(coolerCode ? { coolerCode } : {}),
+              ...(coolerId ? { coolerId } : {}),
+              packingNotes: saved.packingNotes?.trim() || null,
+            });
           }
         }
 
@@ -1752,6 +1761,8 @@ export default function PackingCoolersPage() {
           remote = await ordersApi.packItem(orderId, write.productId, {
             coolerId: write.coolerId,
             packed: true,
+            take: pickTotal(write.picks),
+            packedQuantity: pickTotal(write.picks),
             picks: write.picks,
             ...(single ? { inventoryRecordId: single.inventoryRecordId } : {}),
           });
@@ -1854,6 +1865,7 @@ export default function PackingCoolersPage() {
       recordId: row.recordId ?? mapped.recordId,
       customer: mapped.customer !== "N/A" ? mapped.customer : row.customer,
       items: mapped.items.length ? mapped.items : row.items,
+      status: mapped.status ?? row.status,
       packingStartedAt: mapped.packingStartedAt ?? row.packingStartedAt,
       packedAt: mapped.packedAt ?? row.packedAt,
       loadedAt: mapped.loadedAt ?? row.loadedAt,
@@ -1997,9 +2009,13 @@ export default function PackingCoolersPage() {
 
                   const packingActive =
                     !packed &&
-                    (Boolean(order.packingStartedAt) ||
+                    (order.status === "packing" ||
+                      Boolean(order.packingStartedAt) ||
                       Boolean(packingByCode[order.code]?.packingStartedAt) ||
-                      order.items.some((line) => line.packed));
+                      order.items.some((line) => line.packed) ||
+                      order.items.some(
+                        (line) => pickTotal(lineAllocation(line)) > 0,
+                      ));
 
                   const actionBlock = packed ? (
                     <div className="inline-flex flex-wrap items-center gap-3">
@@ -2193,6 +2209,8 @@ export default function PackingCoolersPage() {
                 {
                   coolerId,
                   packed: true,
+                  take: pickTotal(picks),
+                  packedQuantity: pickTotal(picks),
                   picks,
                   ...(single
                     ? { inventoryRecordId: single.inventoryRecordId }

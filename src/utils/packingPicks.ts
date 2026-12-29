@@ -52,8 +52,12 @@ export function picksFromOrderItem(line: ApiOrderItem): PackingPick[] {
     }));
   if (fromPicks.length) return fromPicks;
   const id = line.inventoryRecordId?.trim();
-  if (line.packed && id && (line.quantity ?? 0) > 0) {
-    return [{ inventoryRecordId: id, quantity: line.quantity ?? 0 }];
+  const taken =
+    line.packedQuantity ??
+    line.packed_quantity ??
+    (line.packed ? (line.quantity ?? 0) : 0);
+  if (id && taken > 0) {
+    return [{ inventoryRecordId: id, quantity: taken }];
   }
   return [];
 }

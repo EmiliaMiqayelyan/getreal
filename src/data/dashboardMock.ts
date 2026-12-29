@@ -33,8 +33,26 @@ export const DASHBOARD_ORDER_STATUS = {
   requests: 4,
   packingReady: 28,
   onTheWay: 0,
+  completed: 0,
   pendingSupplierOrders: 3,
 } as const;
+
+export const DASHBOARD_LOCATION_OPTIONS = [
+  "Main Warehouse",
+  "Brooklyn",
+  "Queens",
+  "Manhattan",
+] as const;
+
+export const DASHBOARD_WEEKDAY_OPTIONS = [
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+  "Sunday",
+] as const;
 
 export const DASHBOARD_TOP_CUSTOMERS: DashboardTopCustomer[] = [
   { id: "sarah-johnson", name: "Sarah Johnson", orders: 15 },

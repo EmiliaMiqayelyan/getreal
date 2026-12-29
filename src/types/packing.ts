@@ -65,6 +65,8 @@ export type PackingOrder = {
   /** Display label, e.g. Wed, Oct 7, 2026. */
   deliveryDate: string;
   deliveryDateId: string;
+  /** Server order status, e.g. `requested` or `packing`. */
+  status?: string;
   /** Set when the packer starts packing. Written by Cooler Packing only. */
   packingStartedAt?: string;
   /** Cooler Ready timestamp. Written by Cooler Packing only. */

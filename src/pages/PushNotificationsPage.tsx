@@ -50,7 +50,7 @@ import { floatingMenuStyle } from "@/utils/floatingMenu";
 const LINK_BLUE = "#3B82F6";
 
 const NOTIFICATION_COLUMNS =
-  "grid grid-cols-[120px_minmax(120px,0.4fr)_132px_minmax(140px,0.9fr)_minmax(180px,1.4fr)_148px_48px] items-center gap-x-4";
+  "grid grid-cols-[120px_minmax(120px,0.4fr)_132px_168px_minmax(140px,0.9fr)_minmax(180px,1.4fr)_48px] items-center gap-x-4";
 
 const PERIOD_UNIT: Record<string, string> = {
   second: "sec",
@@ -218,15 +218,18 @@ function formatLastSentAt(value: string | null | undefined): string {
   if (!value?.trim()) return "—";
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return "—";
-  return `${parsed.toLocaleString("en-US", {
+  const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: NY_TZ,
     month: "short",
     day: "numeric",
     year: "numeric",
-    hour: "numeric",
+    hour: "2-digit",
     minute: "2-digit",
     hour12: true,
-  })} ET`;
+  }).formatToParts(parsed);
+  const read = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? "";
+  return `${read("month")} ${read("day")}, ${read("year")} ${read("hour")}:${read("minute")} ${read("dayPeriod")} ET`;
 }
 
 function formatDuration(delay: number, unit: string): string {
@@ -1174,9 +1177,9 @@ export default function PushNotificationsPage() {
               <div>ID</div>
               <div>Data Trigger</div>
               <div>Period</div>
+              <div>Last Sent At</div>
               <div>Header / Subject Line</div>
               <div>Content Body</div>
-              <div>Last Sent At</div>
               <div aria-hidden />
             </div>
             {visibleRows.map((item, index) => {
@@ -1209,12 +1212,6 @@ export default function PushNotificationsPage() {
                             item.scheduleUnit,
                           )}
                   </div>
-                  <div className="min-w-0 truncate text-[13px] text-[#111118]">
-                    {item.title}
-                  </div>
-                  <div className="min-w-0 text-[13px] leading-5 text-[#111118]">
-                    {item.body}
-                  </div>
                   <div
                     className="min-w-0 truncate text-[13px] text-[#111118]"
                     title={
@@ -1224,6 +1221,12 @@ export default function PushNotificationsPage() {
                     }
                   >
                     {formatLastSentAt(item.lastSentAt)}
+                  </div>
+                  <div className="min-w-0 truncate text-[13px] text-[#111118]">
+                    {item.title}
+                  </div>
+                  <div className="min-w-0 text-[13px] leading-5 text-[#111118]">
+                    {item.body}
                   </div>
                   {canEditNotification || canDeleteNotification ? (
                     <button

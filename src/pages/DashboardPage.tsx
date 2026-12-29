@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Area,
   AreaChart,
@@ -10,6 +10,8 @@ import {
 } from "recharts";
 import {
   ArrowUpRight,
+  Check,
+  ChevronDown,
   Clock,
   DollarSign,
   Package,
@@ -23,16 +25,124 @@ import { useNavigate } from "react-router";
 import { Header } from "@/components/layout/AdminHeader";
 import { ROUTES } from "@/constants";
 import {
+  DASHBOARD_LOCATION_OPTIONS,
   DASHBOARD_ORDER_STATUS,
   DASHBOARD_ORDERS_CHART,
   DASHBOARD_REVENUE_CHART,
   DASHBOARD_STATS,
   DASHBOARD_TOP_CUSTOMERS,
+  DASHBOARD_WEEKDAY_OPTIONS,
   type ChartMode,
   type ChartPoint,
 } from "@/data/dashboardMock";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { cn } from "@/utils/cn";
+
+function DashboardFilter({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: readonly string[];
+  onChange: (value: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const display = value || label;
+
+  useEffect(() => {
+    if (!open) return;
+
+    function onPointerDown(event: MouseEvent) {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    }
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(false);
+    }
+
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  return (
+    <div ref={rootRef} className="relative">
+      <button
+        type="button"
+        aria-label={label}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen((current) => !current)}
+        className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#6B6B6B] transition-colors hover:text-[#111118]"
+      >
+        <span>{display}</span>
+        <ChevronDown
+          size={14}
+          className={cn("text-[#9A9A9A] transition-transform", open && "rotate-180")}
+        />
+      </button>
+
+      {open ? (
+        <ul
+          role="listbox"
+          aria-label={label}
+          className="absolute top-[calc(100%+8px)] left-0 z-30 min-w-[160px] overflow-hidden rounded-[8px] border border-[#00000014] bg-white py-1 shadow-[0_8px_24px_rgba(0,0,0,0.12)]"
+        >
+          <li role="presentation">
+            <button
+              type="button"
+              role="option"
+              aria-selected={value === ""}
+              onClick={() => {
+                onChange("");
+                setOpen(false);
+              }}
+              className={cn(
+                "flex h-9 w-full items-center px-3 text-left text-[13px]",
+                value === ""
+                  ? "bg-[#28402B] font-medium text-white"
+                  : "text-[#111118] hover:bg-[#F5F5F3]",
+              )}
+            >
+              {label}
+            </button>
+          </li>
+          {options.map((option) => {
+            const selected = option === value;
+            return (
+              <li key={option} role="presentation">
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  onClick={() => {
+                    onChange(option);
+                    setOpen(false);
+                  }}
+                  className={cn(
+                    "flex h-9 w-full items-center px-3 text-left text-[13px]",
+                    selected
+                      ? "bg-[#28402B] font-medium text-white"
+                      : "text-[#111118] hover:bg-[#F5F5F3]",
+                  )}
+                >
+                  {option}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
 
 function ChartToggle({
   value,
@@ -157,6 +267,8 @@ export default function DashboardPage() {
   const navigate = useNavigate();
   const [ordersMode, setOrdersMode] = useState<ChartMode>("daily");
   const [revenueMode, setRevenueMode] = useState<ChartMode>("daily");
+  const [locationFilter, setLocationFilter] = useState("");
+  const [weekdayFilter, setWeekdayFilter] = useState("");
 
   const statCards = [
     {
@@ -218,11 +330,36 @@ export default function DashboardPage() {
       iconBg: "bg-[#F0EBFA]",
       iconColor: "text-[#7B5EA7]",
     },
+    {
+      label: "Completed",
+      value: DASHBOARD_ORDER_STATUS.completed,
+      icon: Check,
+      iconBg: "bg-[#E8F6EC]",
+      iconColor: "text-[#3AA149]",
+    },
   ];
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#FAFAFA]">
-      <Header title="Dashboard" />
+      <Header
+        title="Dashboard"
+        toolbar={
+          <div className="flex items-center gap-6">
+            <DashboardFilter
+              label="Location"
+              value={locationFilter}
+              options={DASHBOARD_LOCATION_OPTIONS}
+              onChange={setLocationFilter}
+            />
+            <DashboardFilter
+              label="Weekday"
+              value={weekdayFilter}
+              options={DASHBOARD_WEEKDAY_OPTIONS}
+              onChange={setWeekdayFilter}
+            />
+          </div>
+        }
+      />
 
       <div className="flex-1 overflow-auto bg-[#FAFAFA] px-4 py-5 md:px-7 md:py-5">
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">

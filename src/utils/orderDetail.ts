@@ -326,6 +326,8 @@ export function readOrderCoolerIds(order: ApiOrder) {
   push(raw.cooler);
   if (Array.isArray(raw.coolers)) raw.coolers.forEach(push);
   if (Array.isArray(raw.coolerIds)) raw.coolerIds.forEach(push);
+  push(order.coolerCode);
+  push(raw.coolerCode);
   push(order.coolerId);
   return [...new Set(ids)];
 }

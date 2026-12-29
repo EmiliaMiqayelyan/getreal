@@ -279,10 +279,28 @@ export const ordersApi = {
     );
   },
 
+  /** PATCH /orders/:id/cooler with one global cooler for the whole order. */
+  assignOrderCooler(
+    id: string,
+    body: {
+      coolerCode?: string | null;
+      coolerId?: string | null;
+      packingNotes?: string | null;
+    },
+  ) {
+    return apiRequest<unknown>(`/orders/${id}/cooler`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }).then(
+      (payload) =>
+        pickNamedEntity<ApiOrder>(payload, "order") ?? (payload as ApiOrder),
+    );
+  },
+
   /**
    * PATCH /orders/:id/items/:productId/pack.
-   * One fridge: `inventoryRecordId` (the whole ordered quantity).
-   * Several fridges: `picks`, whose quantities must add up to the ordered quantity.
+   * `take` / `packedQuantity` may be partial. When `picks` and
+   * `inventoryRecordId` are omitted, the server deducts FIFO.
    * Packing again restores the previous picks, then deducts the new ones.
    */
   packItem(
@@ -292,6 +310,9 @@ export const ordersApi = {
       coolerId?: string;
       inventoryRecordId?: string;
       packed?: boolean;
+      take?: number;
+      packedQuantity?: number;
+      saveOnly?: boolean;
       picks?: { inventoryRecordId: string; quantity: number }[];
     },
   ) {
@@ -317,18 +338,26 @@ export const ordersApi = {
     );
   },
 
+  /**
+   * PATCH /orders/:id/packing. Saves cooler, notes, and take quantities
+   * without marking the order cooler ready. Status becomes `packing`.
+   */
   savePackingProgress(
     id: string,
     body: {
       packingNotes?: string | null;
-      coolerId?: string;
+      coolerCode?: string | null;
+      coolerId?: string | null;
       items?: {
         productId: string;
-        picks: { inventoryRecordId: string; quantity: number }[];
+        take?: number;
+        packedQuantity?: number;
+        packed?: boolean;
+        picks?: { inventoryRecordId: string; quantity: number }[];
       }[];
     },
   ) {
-    return apiRequest<unknown>(`/orders/${id}/packing-progress`, {
+    return apiRequest<unknown>(`/orders/${id}/packing`, {
       method: "PATCH",
       body: JSON.stringify(body),
     }).then(
