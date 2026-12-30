@@ -31,6 +31,8 @@ export type OrderDetail = {
   packerAssigned?: string;
   coolerIds?: string[];
   packingNotes?: string;
+  /** Customer's delivery instructions (client note). */
+  customerNotes?: string;
   /** Cooler temperature recorded at delivery, in °F. */
   temperature?: number;
   /** Milk bottles recorded at cooler pickup. */
@@ -157,7 +159,8 @@ export function orderUnavailableItems(order: ApiOrder): UnavailableOrderItem[] {
   });
 }
 
-function readSourceName(record: Record<string, unknown>) {
+/** Source name of an order line; the API may send it flat or nested. */
+export function readSourceName(record: Record<string, unknown>) {
   const nested = asRecord(record.source);
   return (
     readString(record.sourceName) ||
@@ -313,6 +316,17 @@ export function readPackingNotes(order: ApiOrder) {
   );
 }
 
+/** Customer's delivery instructions. API: `customerNotes`, mirrored as `deliveryNotes`. */
+export function readCustomerNotes(order: ApiOrder) {
+  return (
+    readString(order.customerNotes) ||
+    readString(order.customer_notes) ||
+    readString(order.deliveryNotes) ||
+    readString(order.delivery_notes) ||
+    ""
+  );
+}
+
 export function readOrderCoolerIds(order: ApiOrder) {
   const raw = order as ApiOrder & Record<string, unknown>;
   const ids: string[] = [];
@@ -365,6 +379,7 @@ export function orderDetailFromApi(
     returnedBottles: readReturnedBottles(order),
     coolerIds: coolerIds.length ? coolerIds : undefined,
     packingNotes: packingNotes || undefined,
+    customerNotes: readCustomerNotes(order) || undefined,
     temperature: readOrderTemperature(order),
     address: customer.address,
     apt: customer.apt,

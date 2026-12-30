@@ -17,7 +17,7 @@ const DETAIL_LABEL =
   "text-[11px] font-medium tracking-[0.04em] text-[#9AA0A6] uppercase";
 const DETAIL_VALUE = "mt-1 text-[13px] text-[#111118]";
 const DETAIL_COLUMNS =
-  "grid grid-cols-[minmax(0,1.7fr)_44px_minmax(108px,1fr)_72px] items-center gap-3 px-4";
+  "grid grid-cols-[minmax(0,1.5fr)_minmax(0,1.1fr)_44px_minmax(100px,1fr)_72px] items-center gap-3 px-4";
 
 /** Slide-over order details. The parent must be `relative`. */
 export function OrderDetailPanel({
@@ -92,6 +92,7 @@ export function OrderDetailPanel({
             )}
           >
             <div>Item</div>
+            <div>Source</div>
             <div>Qty</div>
             <div>Unit Price</div>
             <div className="text-right">Total</div>
@@ -113,7 +114,7 @@ export function OrderDetailPanel({
                     <div className="font-medium break-words">{label}</div>
                     {sourceLabel ? (
                       <div className="text-[12px] text-[#8A8A8A]">
-                        {sourceLabel}
+                        Source: {sourceLabel}
                       </div>
                     ) : null}
                     <div className="flex flex-wrap gap-x-3 text-[12px] text-[#6D6F7B]">
@@ -133,13 +134,14 @@ export function OrderDetailPanel({
                       "hidden border-b border-[#E6E6E8] bg-white py-3 text-[13px] text-[#111118] sm:grid",
                     )}
                   >
-                    <div className="min-w-0">
-                      <div className="break-words">{label}</div>
-                      {sourceLabel ? (
-                        <div className="mt-0.5 text-[12px] break-words text-[#8A8A8A]">
-                          {sourceLabel}
-                        </div>
-                      ) : null}
+                    <div className="min-w-0 break-words">{label}</div>
+                    <div
+                      className={cn(
+                        "min-w-0 break-words",
+                        sourceLabel ? "text-[#111118]" : "text-[#9AA0A6]",
+                      )}
+                    >
+                      {sourceLabel || "—"}
                     </div>
                     <div>{item.qty}</div>
                     <div className="whitespace-nowrap">
@@ -195,9 +197,17 @@ export function OrderDetailPanel({
         </div>
         {order.packingNotes?.trim() ? (
           <div className="mt-4">
-            <div className={DETAIL_LABEL}>Notes</div>
+            <div className={DETAIL_LABEL}>Order Note</div>
             <p className="mt-1.5 text-[14px] leading-snug whitespace-pre-wrap text-[#111118]">
               {order.packingNotes.trim()}
+            </p>
+          </div>
+        ) : null}
+        {order.customerNotes?.trim() ? (
+          <div className="mt-4">
+            <div className={DETAIL_LABEL}>Client Note</div>
+            <p className="mt-1.5 text-[14px] leading-snug whitespace-pre-wrap text-[#111118]">
+              {order.customerNotes.trim()}
             </p>
           </div>
         ) : null}

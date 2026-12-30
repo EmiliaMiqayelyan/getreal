@@ -124,6 +124,8 @@ type CustomerOrderRow = {
   packerAssigned?: string;
   coolerIds?: string[];
   packingNotes?: string;
+  /** Customer's delivery instructions (client note). */
+  customerNotes?: string;
   /** Cooler temperature recorded at delivery, in °F. */
   temperature?: number;
   /** Milk bottles recorded at cooler pickup. */
@@ -999,7 +1001,16 @@ function StatusChangeDetails({
         </InfoField>
         {order.packingNotes?.trim() ? (
           <div className="col-span-2">
-            <InfoField label="Notes">{order.packingNotes.trim()}</InfoField>
+            <InfoField label="Order Note">
+              {order.packingNotes.trim()}
+            </InfoField>
+          </div>
+        ) : null}
+        {order.customerNotes?.trim() ? (
+          <div className="col-span-2">
+            <InfoField label="Client Note">
+              {order.customerNotes.trim()}
+            </InfoField>
           </div>
         ) : null}
       </div>
@@ -1734,6 +1745,7 @@ export default function CustomerOrdersPage() {
           itemCount: mapped.items.length ? mapped.itemCount : listRow.itemCount,
           total: mapped.total || listRow.total,
           packingNotes: mapped.packingNotes || listRow.packingNotes,
+          customerNotes: mapped.customerNotes || listRow.customerNotes,
         });
       })
       .catch((error) => {

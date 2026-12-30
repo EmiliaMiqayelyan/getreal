@@ -349,6 +349,11 @@ export type ApiOrder = {
   loadedAt?: string | null;
   packingNotes?: string | null;
   packing_notes?: string | null;
+  /** Customer's delivery instructions. The API also returns them as `deliveryNotes`. */
+  customerNotes?: string | null;
+  customer_notes?: string | null;
+  deliveryNotes?: string | null;
+  delivery_notes?: string | null;
   packingDraft?: {
     items?: Array<{
       productId?: string;

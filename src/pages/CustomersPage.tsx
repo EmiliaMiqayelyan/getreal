@@ -50,7 +50,12 @@ import {
   customerFormFromRecord,
   type CustomerFormValues,
 } from "@/utils/customerForm";
-import { readOrderCoolerIds, readPackingNotes } from "@/utils/orderDetail";
+import {
+  readOrderCoolerIds,
+  readCustomerNotes,
+  readPackingNotes,
+  readSourceName,
+} from "@/utils/orderDetail";
 import { usePackingHandoff } from "@/context/PackingHandoffContext";
 import { paginatedListTotal } from "@/utils/listCounts";
 
@@ -222,7 +227,7 @@ function mapOrderItems(order: ApiOrder) {
     const quantity = line.quantity ?? 0;
     return {
       itemName: line.name || line.itemName || "N/A",
-      sourceName: line.sourceName?.trim() || "",
+      sourceName: readSourceName(line as unknown as Record<string, unknown>),
       quantity,
       unit: line.unit || "Each",
       pricePerUnit: price,
@@ -266,6 +271,7 @@ function mapApiOrderToCustomerOrder(
     packerAssigned: readPackerName(order),
     coolerIds: readOrderCoolerIds(order),
     packingNotes: readPackingNotes(order) || undefined,
+    customerNotes: readCustomerNotes(order) || undefined,
     orderedAt: created ? formatOrderedAt(created) : undefined,
   };
 }
@@ -286,6 +292,7 @@ function applyOrderDetail(
     packerAssigned: mapped.packerAssigned ?? fallback.packerAssigned,
     coolerIds: mapped.coolerIds?.length ? mapped.coolerIds : fallback.coolerIds,
     packingNotes: mapped.packingNotes || fallback.packingNotes,
+    customerNotes: mapped.customerNotes || fallback.customerNotes,
     returnedBottles: mapped.returnedBottles ?? fallback.returnedBottles,
     bottleCreditApplied:
       mapped.bottleCreditApplied ?? fallback.bottleCreditApplied,
@@ -563,13 +570,14 @@ function OrderDetailDrawer({
             Requested Items
           </h3>
           <div className="overflow-x-auto">
-            <div className="min-w-[320px] overflow-hidden rounded-[12px] border border-[#EBEBEB] bg-white">
+            <div className="min-w-[440px] overflow-hidden rounded-[12px] border border-[#EBEBEB] bg-white">
               <div
                 className={cn(
-                  "grid h-9 grid-cols-[1.6fr_50px_minmax(108px,1fr)_72px] items-center gap-2 border-b border-[#EBEBEB] bg-[#F9FAFB] px-4 text-[11px] font-semibold tracking-[0.06em] text-[#2E2E2E] uppercase",
+                  "grid h-9 grid-cols-[minmax(0,1.5fr)_minmax(0,1.1fr)_44px_minmax(100px,1fr)_72px] items-center gap-2 border-b border-[#EBEBEB] bg-[#F9FAFB] px-4 text-[11px] font-semibold tracking-[0.06em] text-[#2E2E2E] uppercase",
                 )}
               >
                 <div>Item</div>
+                <div>Source</div>
                 <div>Qty</div>
                 <div>Unit Price</div>
                 <div className="text-right">Total</div>
@@ -578,16 +586,17 @@ function OrderDetailDrawer({
                 <div
                   key={`${order.id}-${index}-${item.itemName}`}
                   className={cn(
-                    "grid min-h-[30px] grid-cols-[1.6fr_50px_minmax(108px,1fr)_72px] items-center gap-2 border-b border-[#E5E7EB] bg-white px-4 py-1.5 text-[12px] text-[#111118]",
+                    "grid min-h-[30px] grid-cols-[minmax(0,1.5fr)_minmax(0,1.1fr)_44px_minmax(100px,1fr)_72px] items-center gap-2 border-b border-[#E5E7EB] bg-white px-4 py-1.5 text-[12px] text-[#111118]",
                   )}
                 >
-                  <div className="min-w-0">
-                    <div>{item.itemName}</div>
-                    {item.sourceName ? (
-                      <div className="mt-0.5 text-[11px] text-[#8A8A8A]">
-                        {item.sourceName}
-                      </div>
-                    ) : null}
+                  <div className="min-w-0 break-words">{item.itemName}</div>
+                  <div
+                    className={cn(
+                      "min-w-0 break-words",
+                      item.sourceName ? "text-[#111118]" : "text-[#9AA0A6]",
+                    )}
+                  >
+                    {item.sourceName || "—"}
                   </div>
                   <div>{item.quantity}</div>
                   <div className="whitespace-nowrap">
@@ -660,10 +669,20 @@ function OrderDetailDrawer({
           {order.packingNotes?.trim() ? (
             <div className="mt-4">
               <div className="text-[11px] font-semibold tracking-[0.06em] text-[#2E2E2E] uppercase">
-                Notes
+                Order Note
               </div>
               <p className="mt-1.5 text-[13px] leading-snug whitespace-pre-wrap text-[#111118]">
                 {order.packingNotes.trim()}
+              </p>
+            </div>
+          ) : null}
+          {order.customerNotes?.trim() ? (
+            <div className="mt-4">
+              <div className="text-[11px] font-semibold tracking-[0.06em] text-[#2E2E2E] uppercase">
+                Client Note
+              </div>
+              <p className="mt-1.5 text-[13px] leading-snug whitespace-pre-wrap text-[#111118]">
+                {order.customerNotes.trim()}
               </p>
             </div>
           ) : null}

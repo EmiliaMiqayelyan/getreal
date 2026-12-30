@@ -77,6 +77,8 @@ export type AdminCustomerOrder = {
   packerAssigned?: string;
   coolerIds?: string[];
   packingNotes?: string;
+  /** Customer's delivery instructions (client note). */
+  customerNotes?: string;
   orderedAt?: string;
   returnedBottles?: number;
   bottleCreditApplied?: number;
