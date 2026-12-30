@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { AddDistributorModal } from "@/components/distributors/AddDistributorModal";
@@ -8,6 +8,7 @@ import { LocationHover } from "@/components/shared/LocationHover";
 import { AppLoader } from "@/components/ui/AppLoader";
 import { IdPill } from "@/components/ui/Badge";
 import { ScrollTable } from "@/components/ui/ScrollTable";
+import { DEFAULT_PAGE_LIMIT } from "@/constants/pagination";
 import { PINNED_HEADER, TABLE_HEADER } from "@/constants/table";
 import {
   nextDistributorId,
@@ -15,9 +16,11 @@ import {
   useCatalogSlice,
 } from "@/context/AppCatalogContext";
 import { useRolesUsers } from "@/context/RolesUsersContext";
-import { useLazyWindow } from "@/hooks/useLazyWindow";
-import { InfiniteScrollSentinel } from "@/components/ui/InfiniteScrollSentinel";
+import { usePagedList } from "@/hooks/usePagedList";
+import { PaginationBar } from "@/components/ui/PaginationBar";
 import { useApiFeedback } from "@/hooks/useApiFeedback";
+import { useAbortableEffect } from "@/hooks/useAbortableEffect";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useFloatingMenu } from "@/hooks/useFloatingMenu";
 import {
@@ -128,16 +131,15 @@ function openDistributorDocument(doc: Distributor["documents"][number]) {
   const blobUrl = URL.createObjectURL(
     new Blob([html], { type: "text/html;charset=utf-8" }),
   );
-  const opened = window.open(blobUrl, "_blank", "noopener,noreferrer");
-  if (!opened) {
-    const link = document.createElement("a");
-    link.href = blobUrl;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-  }
+  // window.open with "noopener" returns null even when the tab opens, so a
+  // null-check fallback opened a second tab. A single link click opens one.
+  const link = document.createElement("a");
+  link.href = blobUrl;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
   window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
 }
 
@@ -167,7 +169,11 @@ function FilesMenu({ documents }: { documents: Distributor["documents"] }) {
     }
 
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") {
+        // Close only this popover, not a dialog underneath it.
+        event.stopPropagation();
+        setOpen(false);
+      }
     }
 
     document.addEventListener("mousedown", onPointerDown);
@@ -326,6 +332,13 @@ function NotesHover({ notes }: { notes: string }) {
   );
 }
 
+/** Put a row back at its original position after a failed delete. */
+function reinsertAt<T>(rows: T[], row: T, index: number): T[] {
+  const next = [...rows];
+  next.splice(Math.min(Math.max(index, 0), next.length), 0, row);
+  return next;
+}
+
 export default function DistributorsPage() {
   useDocumentTitle("Distributors");
   const { sessionPermissions } = useRolesUsers();
@@ -333,40 +346,131 @@ export default function DistributorsPage() {
   const canEdit = sessionPermissions.distributorsEdit;
   const canDelete = sessionPermissions.distributorsDelete;
 
+  const apiConfigured = isApiConfigured();
   const {
-    distributors: rows,
+    distributors: catalogRows,
     saveDistributor,
     removeDistributor,
+    setDistributors,
     setItems,
     setSources,
   } = useAppCatalog();
-  const { ready: catalogReady } = useCatalogSlice(["distributors"]);
+  const { ready: catalogReady } = useCatalogSlice(
+    apiConfigured ? [] : ["distributors"],
+  );
   const { notifyApiError, showSuccess } = useApiFeedback();
   const [query, setQuery] = useState("");
+  const debouncedQuery = useDebouncedValue(query.trim(), 300);
   const [locationFilter, setLocationFilter] = useState("");
   const [weekdayFilter, setWeekdayFilter] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Distributor | null>(null);
   const editRequestRef = useRef(0);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_LIMIT);
+  const [total, setTotal] = useState(0);
+  const [remoteRows, setRemoteRows] = useState<Distributor[]>([]);
+  const [optionRows, setOptionRows] = useState<Distributor[]>([]);
+  const [loading, setLoading] = useState(apiConfigured);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const clientFiltersActive = Boolean(locationFilter || weekdayFilter);
+  const clientPaged = !apiConfigured || clientFiltersActive;
+  const rows = apiConfigured
+    ? clientFiltersActive
+      ? optionRows
+      : remoteRows
+    : catalogRows;
 
   const locationOptions = useMemo(
-    () => uniqueDistributorLocations(rows),
-    [rows],
+    () => uniqueDistributorLocations(apiConfigured ? optionRows : catalogRows),
+    [apiConfigured, catalogRows, optionRows],
   );
 
   const filtered = useMemo(
     () =>
       filterDistributors(rows, {
-        query,
+        query: clientPaged ? query : "",
         location: locationFilter,
         weekday: weekdayFilter,
       }),
-    [locationFilter, query, rows, weekdayFilter],
+    [clientPaged, locationFilter, query, rows, weekdayFilter],
   );
 
-  const listWindow = useLazyWindow(
+  const listWindow = usePagedList(
     filtered,
-    `${query}|${locationFilter}|${weekdayFilter}`,
+    `${query}|${locationFilter}|${weekdayFilter}|${pageSize}`,
+  );
+  const visibleRows = clientPaged ? listWindow.visible : remoteRows;
+  const paginationPage = clientPaged ? listWindow.page : page;
+  const paginationTotal = clientPaged ? listWindow.total : total;
+  const paginationSize = clientPaged ? listWindow.pageSize : pageSize;
+  const listReady = apiConfigured ? !loading : catalogReady;
+
+  const [filterKey, setFilterKey] = useState(
+    `${debouncedQuery}|${locationFilter}|${weekdayFilter}|${pageSize}`,
+  );
+  const nextFilterKey = `${debouncedQuery}|${locationFilter}|${weekdayFilter}|${pageSize}`;
+  if (nextFilterKey !== filterKey) {
+    setFilterKey(nextFilterKey);
+    setPage(1);
+  }
+
+  const refreshOptions = useCallback(async () => {
+    if (!apiConfigured) return;
+    const listed = await distributorsApi.list({ fresh: true });
+    setOptionRows(listed.map(mapApiDistributorToDistributor));
+  }, [apiConfigured]);
+
+  useEffect(() => {
+    if (!apiConfigured) return;
+    void refreshOptions().catch((error) => {
+      notifyApiError(error, "Failed to load distributor filters.");
+    });
+  }, [apiConfigured, notifyApiError, refreshOptions, reloadKey]);
+
+  useAbortableEffect(
+    async (signal) => {
+      if (!apiConfigured) {
+        setLoading(false);
+        return;
+      }
+      setLoading(true);
+      try {
+        if (clientFiltersActive) {
+          const listed = await distributorsApi.list({ fresh: true });
+          if (signal.aborted) return;
+          const mapped = listed.map(mapApiDistributorToDistributor);
+          setOptionRows(mapped);
+          setRemoteRows(mapped);
+          setTotal(mapped.length);
+        } else {
+          const result = await distributorsApi.listPage({
+            page,
+            limit: pageSize,
+            search: debouncedQuery || undefined,
+            signal,
+          });
+          if (signal.aborted) return;
+          setRemoteRows(result.items.map(mapApiDistributorToDistributor));
+          setTotal(result.total);
+        }
+      } catch (error) {
+        if (signal.aborted) return;
+        notifyApiError(error, "Failed to load distributors.");
+      } finally {
+        if (!signal.aborted) setLoading(false);
+      }
+    },
+    [
+      apiConfigured,
+      clientFiltersActive,
+      debouncedQuery,
+      notifyApiError,
+      page,
+      pageSize,
+      reloadKey,
+    ],
   );
 
   function openCreate() {
@@ -407,13 +511,24 @@ export default function DistributorsPage() {
     if (!editing) return;
     const snapshot = editing;
     const recordId = recordRef(snapshot);
+    const index = rows.findIndex((row) => row.id === snapshot.id);
+    const restore = () => {
+      saveDistributor(snapshot, "create");
+      setDistributors((current) =>
+        reinsertAt(
+          current.filter((row) => row.id !== snapshot.id),
+          current.find((row) => row.id === snapshot.id) ?? snapshot,
+          index,
+        ),
+      );
+    };
     removeDistributor(snapshot.id);
     if (!isApiConfigured()) {
       showSuccess("Distributor deleted.");
       return;
     }
     if (!recordId) {
-      saveDistributor(snapshot, "create");
+      restore();
       notifyApiError(
         new Error("This distributor is not linked to a server record."),
         "Failed to delete distributor.",
@@ -443,9 +558,10 @@ export default function DistributorsPage() {
           ),
         );
         showSuccess("Distributor deleted.");
+        setReloadKey((current) => current + 1);
       })
       .catch((error) => {
-        saveDistributor(snapshot, "create");
+        restore();
         notifyApiError(error, "Failed to delete distributor.");
       });
   }
@@ -460,14 +576,26 @@ export default function DistributorsPage() {
             location={locationFilter}
             weekday={weekdayFilter}
             locationOptions={locationOptions}
-            recordCount={filtered.length}
+            recordCount={paginationTotal}
             onQueryChange={setQuery}
             onLocationChange={setLocationFilter}
             onWeekdayChange={setWeekdayFilter}
             onAdd={openCreate}
             canCreate={canCreate}
             onExport={async (request: ExportRequest) => {
-              const source = request.scope === "all" ? rows : filtered;
+              const sourceRows = apiConfigured
+                ? (await distributorsApi.list({ fresh: true })).map(
+                    mapApiDistributorToDistributor,
+                  )
+                : catalogRows;
+              const source =
+                request.scope === "all"
+                  ? sourceRows
+                  : filterDistributors(sourceRows, {
+                      query,
+                      location: locationFilter,
+                      weekday: weekdayFilter,
+                    });
               downloadDistributorsCsv(
                 source,
                 exportFilename(
@@ -480,7 +608,7 @@ export default function DistributorsPage() {
       />
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#FAFAFA] px-4 py-5 md:px-7 md:py-5">
-        {!catalogReady ? (
+        {!listReady ? (
           <AppLoader variant="table" label="Loading distributors" />
         ) : (
           <>
@@ -490,7 +618,7 @@ export default function DistributorsPage() {
                   No distributors found
                 </div>
               ) : null}
-              {listWindow.visible.map((row) => (
+              {visibleRows.map((row) => (
                 <div
                   key={row.id}
                   className="rounded-[12px] border border-[#00000014] bg-white p-3.5"
@@ -524,11 +652,6 @@ export default function DistributorsPage() {
                   </div>
                 </div>
               ))}
-              <InfiniteScrollSentinel
-                hasMore={listWindow.hasMore}
-                loadedCount={listWindow.loadedCount}
-                onLoadMore={listWindow.loadMore}
-              />
             </div>
 
             <ScrollTable fill minWidth={1100} className="hidden md:block">
@@ -557,9 +680,9 @@ export default function DistributorsPage() {
                 </div>
               ) : null}
 
-              {listWindow.visible.map((row, index) => {
+              {visibleRows.map((row, index) => {
                 const delivery = formatDeliveryLabel(row.deliveryDays);
-                const isLast = index === listWindow.visible.length - 1;
+                const isLast = index === visibleRows.length - 1;
 
                 return (
                   <div
@@ -618,14 +741,21 @@ export default function DistributorsPage() {
                   </div>
                 );
               })}
-              <div className="col-span-full">
-                <InfiniteScrollSentinel
-                  hasMore={listWindow.hasMore}
-                  loadedCount={listWindow.loadedCount}
-                  onLoadMore={listWindow.loadMore}
-                />
-              </div>
             </ScrollTable>
+            <PaginationBar
+              page={paginationPage}
+              total={paginationTotal}
+              pageSize={paginationSize}
+              onPageChange={(nextPage) => {
+                if (clientPaged) listWindow.setPage(nextPage);
+                else setPage(nextPage);
+              }}
+              onPageSizeChange={(nextSize) => {
+                setPageSize(nextSize);
+                setPage(1);
+                listWindow.setPageSize(nextSize);
+              }}
+            />
           </>
         )}
       </div>
@@ -636,79 +766,77 @@ export default function DistributorsPage() {
         onClose={closeModal}
         onRemove={canDelete ? handleRemoveDistributor : undefined}
         onSave={async (distributor) => {
-            editRequestRef.current += 1;
-            if (isApiConfigured()) {
-              try {
-                const documents = await resolveDistributorDocuments(
-                  distributor.documents ?? [],
-                );
-                const withDocs = {
-                  ...distributor,
-                  documents,
-                  docs: documents.length ? String(documents.length) : null,
-                };
-                const payload = toCreateDistributorPayload(withDocs);
-                if (editing) {
-                  const pathId = recordRef(editing);
-                  if (!pathId) {
-                    throw new Error(
-                      "This distributor is not linked to a server record. Reload the page and try again.",
-                    );
-                  }
-                  const updated = await distributorsApi.update(
-                    pathId,
-                    payload,
-                  );
-                  const mapped = mapApiDistributorToDistributor(updated, 0);
-                  saveDistributor(
-                    {
-                      ...withDocs,
-                      id: editing.id,
-                      recordId: mapped.recordId ?? editing.recordId,
-                      documents: withDocs.documents.length
-                        ? withDocs.documents
-                        : mapped.documents,
-                    },
-                    "update",
-                    editing,
-                  );
-                } else {
-                  const created = await distributorsApi.create(payload);
-                  const mapped = mapApiDistributorToDistributor(created, 0);
-                  saveDistributor(
-                    {
-                      ...withDocs,
-                      id: mapped.id || withDocs.id,
-                      recordId: mapped.recordId,
-                      documents: withDocs.documents.length
-                        ? withDocs.documents
-                        : mapped.documents,
-                    },
-                    "create",
+          editRequestRef.current += 1;
+          if (isApiConfigured()) {
+            try {
+              const documents = await resolveDistributorDocuments(
+                distributor.documents ?? [],
+              );
+              const withDocs = {
+                ...distributor,
+                documents,
+                docs: documents.length ? String(documents.length) : null,
+              };
+              const payload = toCreateDistributorPayload(withDocs);
+              if (editing) {
+                const pathId = recordRef(editing);
+                if (!pathId) {
+                  throw new Error(
+                    "This distributor is not linked to a server record. Reload the page and try again.",
                   );
                 }
-                showSuccess(
-                  editing ? "Distributor updated." : "Distributor created.",
+                const updated = await distributorsApi.update(pathId, payload);
+                const mapped = mapApiDistributorToDistributor(updated, 0);
+                saveDistributor(
+                  {
+                    ...withDocs,
+                    id: editing.id,
+                    recordId: mapped.recordId ?? editing.recordId,
+                    documents: withDocs.documents.length
+                      ? withDocs.documents
+                      : mapped.documents,
+                  },
+                  "update",
+                  editing,
                 );
-                closeModal();
-                return;
-              } catch (error) {
-                notifyApiError(error, "Failed to save distributor.");
-                throw error;
+              } else {
+                const created = await distributorsApi.create(payload);
+                const mapped = mapApiDistributorToDistributor(created, 0);
+                saveDistributor(
+                  {
+                    ...withDocs,
+                    id: mapped.id || withDocs.id,
+                    recordId: mapped.recordId,
+                    documents: withDocs.documents.length
+                      ? withDocs.documents
+                      : mapped.documents,
+                  },
+                  "create",
+                );
               }
-            }
-
-            if (editing) {
-              saveDistributor(
-                { ...distributor, id: editing.id },
-                "update",
-                editing,
+              showSuccess(
+                editing ? "Distributor updated." : "Distributor created.",
               );
-            } else {
-              const id = nextDistributorId(rows);
-              saveDistributor({ ...distributor, id }, "create");
+              closeModal();
+              setReloadKey((current) => current + 1);
+              return;
+            } catch (error) {
+              notifyApiError(error, "Failed to save distributor.");
+              throw error;
             }
-            closeModal();
+          }
+
+          if (editing) {
+            saveDistributor(
+              { ...distributor, id: editing.id },
+              "update",
+              editing,
+            );
+          } else {
+            const id = nextDistributorId(catalogRows);
+            saveDistributor({ ...distributor, id }, "create");
+          }
+          closeModal();
         }}
       />
     </div>

@@ -33,6 +33,7 @@ import {
   parseAddressParts,
   WEEK_DAYS,
 } from "@/utils/format";
+import { resolveLimitOrderQuantityToInventory } from "@/utils/inventoryOrderLimit";
 import { getItemSaleUnit } from "@/utils/items";
 
 import type {
@@ -259,11 +260,18 @@ export function mapApiUserToAdminCustomer(
     lastName,
     email: user.email ?? "",
     phone: user.phoneNumber ?? user.phone ?? "",
+    street: user.address?.trim() || undefined,
+    apt: user.aptUnit?.trim() || undefined,
+    city: city || undefined,
+    state: state || undefined,
     shortLocation,
     fullAddress,
     orderQuantity: finiteNumber(user.orderCount),
     lastOrderedDate: isoDateOnly(user.lastOrderDate),
     lifetimeTotal: centsToDollars(user.totalAmount ?? undefined),
+    bottleCredit: centsToDollars(
+      user.bottleCreditCents ?? user.bottle_credit_cents ?? undefined,
+    ),
     blocked: Boolean(user.isBlocked),
     subscribed: Boolean(user.isSubscribed),
     customerTag:
@@ -272,8 +280,22 @@ export function mapApiUserToAdminCustomer(
         : user.status === "regular"
           ? "Regular"
           : "",
-    deliveryDay: weekdayName(user.deliveryDate),
+    deliveryDay:
+      user.deliveryDay?.trim() ||
+      weekdayName(user.nextDeliveryDate || user.deliveryDate),
+    deliveryDayOverride: user.deliveryDayOverride?.trim() || undefined,
     zip: user.zipCode ?? undefined,
+    secondStreet: user.secondAddress?.trim() || undefined,
+    secondApt: user.secondAptUnit?.trim() || undefined,
+    secondCity: user.secondCity?.trim() || undefined,
+    secondState: user.secondState?.trim() || undefined,
+    secondZip: user.secondZipCode?.trim() || undefined,
+    secondDeliveryDay: user.secondDeliveryDay?.trim() || undefined,
+    secondDeliveryDayOverride:
+      user.secondDeliveryDayOverride?.trim() || undefined,
+    // The server sends these keys (null when empty) only once it stores them.
+    supportsSecondAddress: "secondAddress" in user || "secondZipCode" in user,
+    supportsDeliveryDayOverride: "deliveryDayOverride" in user,
     orders: [],
   };
 }
@@ -495,13 +517,14 @@ export function mapApiProductToProductForSale(
   const name = product.merchandisingName ?? product.name ?? "Product";
   const priceCents = product.sellingPrice ?? product.price ?? 0;
   const recordId = product.id;
+  const id = preferModelId(
+    product,
+    ["productId"],
+    recordId ?? `API-PFS-${index + 1}`,
+  );
 
   return {
-    id: preferModelId(
-      product,
-      ["productId"],
-      recordId ?? `API-PFS-${index + 1}`,
-    ),
+    id,
     recordId,
     itemId:
       (product.itemId && isUuid(product.itemId) ? product.itemId : undefined) ??
@@ -510,6 +533,12 @@ export function mapApiProductToProductForSale(
       "",
     sortOrder: product.position ?? index,
     live: Boolean(product.isLive),
+    limitOrderQuantityToInventory: resolveLimitOrderQuantityToInventory(
+      product,
+      id,
+      recordId,
+      product.productId,
+    ),
     merchandisingName: name,
     category: linked?.category || readApiLabel(product.categoryNames?.[0]),
     subcategory:
@@ -899,6 +928,60 @@ function readScheduledFor(rule: ApiNotificationRule): string | null {
   return null;
 }
 
+function readIsoTimestamp(value: unknown): string | null {
+  if (typeof value === "string" && value.trim()) {
+    const parsed = new Date(value.trim());
+    return Number.isNaN(parsed.getTime()) ? null : value.trim();
+  }
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return value.toISOString();
+  }
+  return null;
+}
+
+/** Read the live `lastSentAt` timestamp from a notification rule payload. */
+function readLastSentAt(rule: ApiNotificationRule): string | null {
+  const record = rule as ApiNotificationRule & Record<string, unknown>;
+  for (const key of [
+    "lastSentAt",
+    "last_sent_at",
+    "sentAt",
+    "sent_at",
+  ] as const) {
+    const direct = readIsoTimestamp(record[key]);
+    if (direct) return direct;
+  }
+
+  const nested =
+    record.scheduledNotification ??
+    record.scheduled_notification ??
+    record.linkedScheduledNotification;
+  if (nested && typeof nested === "object" && !Array.isArray(nested)) {
+    const schedule = nested as Record<string, unknown>;
+    const nestedSent =
+      readIsoTimestamp(schedule.lastSentAt) ||
+      readIsoTimestamp(schedule.last_sent_at) ||
+      readIsoTimestamp(schedule.sentAt) ||
+      readIsoTimestamp(schedule.sent_at);
+    if (nestedSent) return nestedSent;
+    if (schedule.isSent === true || rule.isSent === true) {
+      const updated =
+        readIsoTimestamp(schedule.updatedAt) ||
+        readIsoTimestamp(schedule.updated_at);
+      if (updated) return updated;
+    }
+  }
+
+  return null;
+}
+
+function readRuleFlag(rule: ApiNotificationRule, key: string): boolean {
+  const record = rule as Record<string, unknown>;
+  const snake = key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+  const value = record[key] ?? record[snake];
+  return value === true || value === "true" || value === 1 || value === "1";
+}
+
 function readCategory(rule: ApiNotificationRule): PushNotification["category"] {
   const value = ruleText(rule, "category");
   switch (value) {
@@ -915,7 +998,12 @@ function readCategory(rule: ApiNotificationRule): PushNotification["category"] {
 
 function readWeekday(rule: ApiNotificationRule): number | null {
   const raw = rule.weekday ?? rule.dayOfWeek;
-  if (typeof raw === "number" && Number.isInteger(raw) && raw >= 0 && raw <= 6) {
+  if (
+    typeof raw === "number" &&
+    Number.isInteger(raw) &&
+    raw >= 0 &&
+    raw <= 6
+  ) {
     return raw;
   }
   if (typeof raw === "string" && raw.trim() !== "") {
@@ -936,6 +1024,14 @@ function readWeekday(rule: ApiNotificationRule): number | null {
   return null;
 }
 
+function scheduleAction(rule: ApiNotificationRule): string {
+  return (rule.action ?? rule.actionEndpoint ?? "").trim().toLowerCase();
+}
+
+function isScheduleBroadcastAction(rule: ApiNotificationRule): boolean {
+  return scheduleAction(rule).includes("scheduled-notifications");
+}
+
 function isWeeklyRule(rule: ApiNotificationRule): boolean {
   const mode = ruleText(rule, "mode").toLowerCase();
   if (mode === "weekly") return true;
@@ -951,29 +1047,36 @@ function isWeeklyRule(rule: ApiNotificationRule): boolean {
   if (ruleText(rule, "trigger").toLowerCase().includes("weekly scheduled")) {
     return true;
   }
-  const action = (rule.action ?? rule.actionEndpoint ?? "").toLowerCase();
   // Weekly schedules are repeatable scheduled broadcasts with a weekday.
   if (
     rule.isRepeatable === true &&
-    action.includes("scheduled-notifications") &&
+    isScheduleBroadcastAction(rule) &&
     readWeekday(rule) !== null
   ) {
     return true;
   }
-  return readWeekday(rule) !== null && action.includes("scheduled-notifications");
+  return readWeekday(rule) !== null && isScheduleBroadcastAction(rule);
 }
 
+/**
+ * One-time = admin Schedule · One Time broadcast.
+ * Event-trigger rules must stay trigger-based even when a per-event
+ * scheduled queue leaked `scheduledFor` / `isRepeatable: false`.
+ */
 function isOneTimeRule(rule: ApiNotificationRule): boolean {
   if (isWeeklyRule(rule)) return false;
-  if (rule.isRepeatable === false) return true;
+  const trigger = ruleText(rule, "trigger").toLowerCase();
+  if (trigger.includes("one-time")) return true;
+
+  // Real trigger endpoints (orders, subscriptions, …) are never one-time broadcasts.
+  if (!isScheduleBroadcastAction(rule)) return false;
+
   const mode = ruleText(rule, "mode").toLowerCase();
-  if (mode === "one_time" || mode === "scheduled" || mode === "datetime") {
-    return true;
+  if (mode === "weekly" || mode === "trigger" || mode === "repeatable") {
+    return false;
   }
-  if (readScheduledFor(rule)) return true;
-  const action = (rule.action ?? rule.actionEndpoint ?? "").toLowerCase();
-  if (action.includes("scheduled-notifications")) return true;
-  return ruleText(rule, "trigger").toLowerCase().includes("one-time");
+  if (rule.isRepeatable === true && readWeekday(rule) !== null) return false;
+  return true;
 }
 
 export function mapApiNotificationRule(
@@ -1004,7 +1107,13 @@ export function mapApiNotificationRule(
     weekday: readWeekday(rule),
     scheduledFor: readScheduledFor(rule),
     isSent: rule.isSent === true,
+    lastSentAt: readLastSentAt(rule),
     category: readCategory(rule),
+    appDialogVisible: readRuleFlag(rule, "appDialogVisible"),
+    appDialogHeadline: ruleText(rule, "appDialogHeadline"),
+    appDialogBody: ruleText(rule, "appDialogBody"),
+    appDialogCoverUrl: ruleText(rule, "appDialogCoverUrl"),
+    zipCode: ruleText(rule, "zipCode"),
   };
 }
 

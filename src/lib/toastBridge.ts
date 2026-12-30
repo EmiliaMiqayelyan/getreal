@@ -12,9 +12,6 @@ export function registerToastHandler(next: ToastHandler | null) {
   handler = next;
 }
 
-export function toastFromApi(
-  message: string,
-  tone: ToastTone = "info",
-): void {
+export function toastFromApi(message: string, tone: ToastTone = "info"): void {
   handler?.(message, tone);
 }

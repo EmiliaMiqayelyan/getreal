@@ -10,6 +10,7 @@ import {
 
 import { createInitialPackingHandoff } from "@/data/packerManager";
 import type { PackingHandoffUpdate } from "@/types/packing";
+import { isApiConfigured } from "@/lib/api";
 
 const HANDOFF_STORAGE_KEY = "getreal.packingHandoff.v2";
 
@@ -65,11 +66,20 @@ function readStoredHandoff(): Record<string, PackingHandoffUpdate> | null {
 export function PackingHandoffProvider({ children }: { children: ReactNode }) {
   const [packingByCode, setPackingByCode] = useState<
     Record<string, PackingHandoffUpdate>
-  >(() => readStoredHandoff() ?? createInitialPackingHandoff());
+  >(
+    // Demo packing records only belong to offline mode; with a live API they would
+    // override real orders whose codes happen to match.
+    () =>
+      readStoredHandoff() ??
+      (isApiConfigured() ? {} : createInitialPackingHandoff()),
+  );
 
   useEffect(() => {
     try {
-      sessionStorage.setItem(HANDOFF_STORAGE_KEY, JSON.stringify(packingByCode));
+      sessionStorage.setItem(
+        HANDOFF_STORAGE_KEY,
+        JSON.stringify(packingByCode),
+      );
     } catch {
       // Session storage can be unavailable. The in-memory record still works.
     }
@@ -78,7 +88,8 @@ export function PackingHandoffProvider({ children }: { children: ReactNode }) {
   const upsertPacking = useCallback((update: PackingHandoffUpdate) => {
     setPackingByCode((current) => {
       const previous = current[update.orderCode];
-      const coolerReadyAt = update.coolerReadyAt ?? update.packedAt ?? previous?.coolerReadyAt;
+      const coolerReadyAt =
+        update.coolerReadyAt ?? update.packedAt ?? previous?.coolerReadyAt;
       const packedAt = update.packedAt ?? coolerReadyAt ?? previous?.packedAt;
       return {
         ...current,
@@ -88,6 +99,10 @@ export function PackingHandoffProvider({ children }: { children: ReactNode }) {
           coolerReadyAt,
           packedAt,
           coolerIds: update.coolerIds ?? previous?.coolerIds ?? [],
+          packingNotes:
+            update.packingNotes !== undefined
+              ? update.packingNotes
+              : previous?.packingNotes,
           items: update.items ?? previous?.items,
           // Never clear timestamps once set (§12)
           packingStartedAt:

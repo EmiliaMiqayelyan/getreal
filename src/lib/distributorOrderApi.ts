@@ -35,6 +35,15 @@ function readString(value: unknown) {
   return typeof value === "string" ? value.trim() : "";
 }
 
+function readValidatedAt(order: ApiOrder): string | null {
+  const raw: unknown = order.validatedAt;
+  if (typeof raw === "string" && raw.trim()) return raw.trim();
+  if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
+    return raw.toISOString();
+  }
+  return null;
+}
+
 function readTimestamp(value: unknown): Date | null {
   if (value instanceof Date) {
     return Number.isNaN(value.getTime()) ? null : value;
@@ -92,7 +101,8 @@ function readZip(order: ApiOrder, distributors: Distributor[]) {
 
 function lineSource(line: ApiOrderItem) {
   const raw = line as ApiOrderItem & Record<string, unknown>;
-  if (typeof raw.source === "string" && raw.source.trim()) return raw.source.trim();
+  if (typeof raw.source === "string" && raw.source.trim())
+    return raw.source.trim();
   if (raw.source && typeof raw.source === "object" && "name" in raw.source) {
     const name = readString((raw.source as { name?: unknown }).name);
     if (name) return name;
@@ -156,8 +166,7 @@ export function mapApiDistributorOrder(
   catalogItems: Item[] = [],
 ): PlacedOrder {
   const rawLines =
-    order.items ??
-    (order as ApiOrder & { orderItems?: unknown }).orderItems;
+    order.items ?? (order as ApiOrder & { orderItems?: unknown }).orderItems;
   const lines = Array.isArray(rawLines) ? rawLines : [];
   const items = lines.map((line) => ({
     sku: lineSku(line),
@@ -166,6 +175,7 @@ export function mapApiDistributorOrder(
     quantity: Number(line.quantity) || 0,
     price: linePrice(line),
     unit: lineUnit(line, catalogItems),
+    productId: readString(line.productId) || undefined,
   }));
   const computed = items.reduce(
     (sum, item) => sum + item.price * item.quantity,
@@ -182,8 +192,9 @@ export function mapApiDistributorOrder(
     id: orderRecordId(order) || orderModelId(order, `dist-${index + 1}`),
     recordId: orderRecordId(order),
     deliveryId:
-      readString((order as ApiOrder & { deliveryCode?: string }).deliveryCode) ||
-      orderModelId(order, `dist-${index + 1}`),
+      readString(
+        (order as ApiOrder & { deliveryCode?: string }).deliveryCode,
+      ) || orderModelId(order, `dist-${index + 1}`),
     distributor: readDistributorName(order, distributors),
     orderDate: createdDate ? formatOrderTimestamp(createdDate) : "",
     deliveryDate:
@@ -191,10 +202,25 @@ export function mapApiDistributorOrder(
         ? formatExpectedDelivery(deliveryDate)
         : "",
     deliveryDateId: deliveryDateIdFromValue(when),
+    deliveryDateIso: when || undefined,
+    status: readString(order.status) || undefined,
+    validatedAt: readValidatedAt(order),
     totalPrice:
       order.totalPrice == null ? computed : centsToDollars(order.totalPrice),
     items,
   };
+}
+
+/** Orders can change until Distributor Receiving validates them. */
+export function canMutatePlacedDistributorOrder(order: {
+  status?: string;
+  validatedAt?: string | null;
+}) {
+  if (order.validatedAt?.trim()) return false;
+  const status = (order.status ?? "").trim().toLowerCase();
+  return (
+    status !== "delivered" && status !== "cancelled" && status !== "archived"
+  );
 }
 
 /** Prefer distributorDeliveryDate; fall back to deliveryDate when absent. */
@@ -438,6 +464,8 @@ export async function loadDistributorOrderScreen(
   demandDayIds: string[];
   demandError: string | null;
   inProgress: PlacedOrder[];
+  /** Set when open orders failed to load; `inProgress` is then empty, not authoritative. */
+  inProgressError: string | null;
 }> {
   const fresh = options?.fresh ?? false;
   const [demandResult, openOrders] = await Promise.all([
@@ -448,7 +476,13 @@ export async function loadDistributorOrderScreen(
         error: formatApiError(error, "Failed to load order demand."),
       }),
     ),
-    loadOpenDistributorOrders(fresh).catch(() => [] as ApiOrder[]),
+    loadOpenDistributorOrders(fresh).then(
+      (orders) => ({ orders, error: null as string | null }),
+      (error: unknown) => ({
+        orders: [] as ApiOrder[],
+        error: formatApiError(error, "Failed to load in-progress orders."),
+      }),
+    ),
   ]);
 
   // Chips start at the current delivery week. Older weeks are not shown.
@@ -477,7 +511,7 @@ export async function loadDistributorOrderScreen(
   const demandDateIds = [
     ...new Set(days.map((dayId) => deliveryWeekId(dayId))),
   ];
-  const inProgress = openOrders.map((order, index) =>
+  const inProgress = openOrders.orders.map((order, index) =>
     mapApiDistributorOrder(order, input.distributors, index, input.items),
   );
 
@@ -487,5 +521,6 @@ export async function loadDistributorOrderScreen(
     demandDayIds,
     demandError,
     inProgress,
+    inProgressError: openOrders.error,
   };
 }

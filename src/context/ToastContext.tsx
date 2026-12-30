@@ -44,10 +44,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     if (!trimmed) return;
 
     const id = ++idRef.current;
-    setToasts((current) => [...current.slice(-3), { id, message: trimmed, tone }]);
-    window.setTimeout(() => {
-      setToasts((current) => current.filter((toast) => toast.id !== id));
-    }, tone === "error" ? 4500 : 2800);
+    setToasts((current) => [
+      ...current.slice(-3),
+      { id, message: trimmed, tone },
+    ]);
+    window.setTimeout(
+      () => {
+        setToasts((current) => current.filter((toast) => toast.id !== id));
+      },
+      tone === "error" ? 4500 : 2800,
+    );
   }, []);
 
   const showError = useCallback(

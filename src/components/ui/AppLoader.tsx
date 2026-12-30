@@ -34,7 +34,7 @@ export function AppLoader({
   const spinner = (
     <Loader2
       size={SIZE_PX[size]}
-      className="animate-spin text-primary"
+      className="text-primary animate-spin"
       aria-hidden
     />
   );
@@ -58,7 +58,7 @@ export function AppLoader({
       aria-live="polite"
       aria-busy="true"
       className={cn(
-        "flex w-full flex-col items-center justify-center gap-3 text-muted",
+        "text-muted flex w-full flex-col items-center justify-center gap-3",
         variant === "page" && "min-h-0 flex-1",
         variant === "section" && "min-h-[220px] py-12",
         variant === "table" &&

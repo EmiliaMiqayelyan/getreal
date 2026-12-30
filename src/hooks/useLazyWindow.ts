@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import { DEFAULT_PAGE_LIMIT } from "@/constants/pagination";
 
@@ -15,7 +15,8 @@ export function useLazyWindow<T>(items: T[], resetKey: string) {
     setCount(DEFAULT_PAGE_LIMIT);
   }
 
-  const visible = items.slice(0, count);
+  // Stable array identity so memos that depend on `visible` do not rerun every render.
+  const visible = useMemo(() => items.slice(0, count), [items, count]);
   const hasMore = visible.length < items.length;
 
   const loadMore = useCallback(() => {

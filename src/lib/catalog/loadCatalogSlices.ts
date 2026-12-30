@@ -1,5 +1,6 @@
 import {
   categoriesApi,
+  centsToDollars,
   distributorsApi,
   formatApiError,
   itemsApi,
@@ -91,7 +92,9 @@ export async function loadCatalogSlices(
     want.has("items") ? loadOne(itemsApi.list({ fresh })) : null,
     want.has("products") ? loadOne(productsApi.list({ fresh })) : null,
     want.has("categories") ? loadOne(categoriesApi.list({ fresh })) : null,
-    want.has("subcategories") ? loadOne(subcategoriesApi.list({ fresh })) : null,
+    want.has("subcategories")
+      ? loadOne(subcategoriesApi.list({ fresh }))
+      : null,
   ]);
 
   const failures: string[] = [];
@@ -141,9 +144,10 @@ export async function loadCatalogSlices(
     if (entry.id) subcategoriesById.set(String(entry.id), name);
   }
 
+  const distributorsById = nameMap(apiDistributors);
   const apiSources = sourcesResult?.ok
     ? sourcesResult.data.map((source, index) =>
-        mapApiSourceToSource(source, index, nameMap(apiDistributors)),
+        mapApiSourceToSource(source, index, distributorsById),
       )
     : current.sources;
 
@@ -154,7 +158,7 @@ export async function loadCatalogSlices(
       if (!product.itemId) continue;
       sellingPriceByItemId.set(
         product.itemId,
-        (product.sellingPrice ?? product.price ?? 0) / 100,
+        centsToDollars(product.sellingPrice ?? product.price ?? 0),
       );
     }
   } else {
@@ -164,12 +168,13 @@ export async function loadCatalogSlices(
     }
   }
 
+  const sourcesById = nameMap(apiSources);
   const apiItems = itemsResult?.ok
     ? itemsResult.data.map((item, index) =>
         mapApiItemToItem(item, index, {
           categoriesById,
-          distributorsById: nameMap(apiDistributors),
-          sourcesById: nameMap(apiSources),
+          distributorsById,
+          sourcesById,
           subcategoriesById,
           sellingPriceDollars: item.id
             ? sellingPriceByItemId.get(item.id)

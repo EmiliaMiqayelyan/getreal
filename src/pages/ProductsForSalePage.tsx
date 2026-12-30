@@ -12,18 +12,19 @@ import { createPortal } from "react-dom";
 import { Plus, X } from "lucide-react";
 
 import { AddProductForSaleModal } from "@/components/products/AddProductForSaleModal";
+import { LimitOrderQuantityCheckbox } from "@/components/products/LimitOrderQuantityCheckbox";
 import { Header } from "@/components/layout/AdminHeader";
 import { IdPill } from "@/components/ui/Badge";
 import { AppLoader } from "@/components/ui/AppLoader";
 import { Button } from "@/components/ui/Button";
 import { EmptyStateBox } from "@/components/ui/EmptyStateBox";
 import { IconButton } from "@/components/ui/IconButton";
-import { InfiniteScrollSentinel } from "@/components/ui/InfiniteScrollSentinel";
+import { PaginationBar } from "@/components/ui/PaginationBar";
 import { ScrollTable } from "@/components/ui/ScrollTable";
 import { SearchField } from "@/components/ui/SearchField";
 import { Select } from "@/components/ui/Select";
 import { Switch } from "@/components/ui/Switch";
-import { Tabs } from "@/components/ui/Tabs";
+import { DraggableCategoryTabs } from "@/components/products/DraggableCategoryTabs";
 import { ThumbImage } from "@/components/ui/ThumbImage";
 import { PINNED_HEADER, TABLE_HEADER } from "@/constants/table";
 import {
@@ -35,9 +36,10 @@ import { useAppCatalog, useCatalogSlice } from "@/context/AppCatalogContext";
 import { useRolesUsers } from "@/context/RolesUsersContext";
 import { useApiFeedback } from "@/hooks/useApiFeedback";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
-import { useLazyWindow } from "@/hooks/useLazyWindow";
+import { usePagedList } from "@/hooks/usePagedList";
 import { useIsMdUp } from "@/hooks/useMediaQuery";
 import {
+  categoriesApi,
   isApiConfigured,
   mapApiProductToProductForSale,
   productsApi,
@@ -47,9 +49,18 @@ import { toCreateProductPayload } from "@/lib/api/payloads";
 import { type Item, type ItemPhoto } from "@/types/item";
 import type { Source } from "@/types/source";
 import { type ProductForSale } from "@/types/productForSale";
-import { categoryNamesFromCatalog } from "@/utils/categories";
+import {
+  applyCategoryNameOrder,
+  categoryNamesFromCatalog,
+  categoryReorderPayload,
+  saveOfflineCategoryOrder,
+} from "@/utils/categories";
 import { cn } from "@/utils/cn";
 import { findByEntityRef, recordRef } from "@/utils/entityIds";
+import {
+  confirmLimitOrderQuantitySaved,
+  persistLimitOrderQuantityToInventory,
+} from "@/utils/inventoryOrderLimit";
 import { getItemPrimaryPhoto } from "@/utils/items";
 import { validateAddProductForSale } from "@/utils/productForSaleForm";
 import {
@@ -75,9 +86,9 @@ const BODY = "text-[13px] font-medium leading-none text-[#111118]";
 
 /** One track list for the header and every body row. Not a subgrid item — sticky grid items overlap the first row. */
 const PRODUCT_COLUMNS =
-  "grid grid-cols-[40px_112px_64px_64px_minmax(176px,1fr)_minmax(120px,180px)_96px_minmax(120px,140px)_132px] items-center gap-x-4 px-4";
+  "grid grid-cols-[40px_112px_64px_72px_64px_minmax(176px,1fr)_minmax(120px,180px)_96px_minmax(120px,140px)_132px] items-center gap-x-4 px-4";
 const PRODUCT_MOBILE_COLUMNS =
-  "grid grid-cols-[32px_minmax(0,1fr)_52px_64px] items-center gap-x-3";
+  "grid grid-cols-[32px_minmax(0,1fr)_52px_44px_64px] items-center gap-x-3";
 
 /** Skip paint/layout for offscreen product rows while scrolling. */
 const ROW_SCROLL_HINT =
@@ -267,6 +278,7 @@ function ProductCells({
   row,
   catalog,
   onToggleLive,
+  onToggleLimit,
   onView,
   interactive,
   onHandlePointerDown,
@@ -275,6 +287,7 @@ function ProductCells({
   row: ProductForSale;
   catalog: Item[];
   onToggleLive: (id: string, live: boolean) => void;
+  onToggleLimit: (id: string, enabled: boolean) => void;
   onView: (row: ProductForSale) => void;
   interactive: boolean;
   onHandlePointerDown?: (event: ReactPointerEvent<HTMLButtonElement>) => void;
@@ -308,6 +321,15 @@ function ProductCells({
               disabled={!access.canToggleLive}
               label={`${row.live ? "Disable" : "Enable"} live for ${display.merchandisingName}`}
               onCheckedChange={(live) => onToggleLive(row.id, live)}
+            />
+          </div>
+          <div className="flex justify-center">
+            <LimitOrderQuantityCheckbox
+              id={`limit-qty-mobile-${row.id}`}
+              compact
+              checked={row.limitOrderQuantityToInventory}
+              disabled={!access.canToggleLive}
+              onCheckedChange={(enabled) => onToggleLimit(row.id, enabled)}
             />
           </div>
           <ProductPhotoThumb
@@ -356,6 +378,15 @@ function ProductCells({
           onCheckedChange={(live) => onToggleLive(row.id, live)}
         />
       </div>
+      <div className="flex items-center justify-center">
+        <LimitOrderQuantityCheckbox
+          id={`limit-qty-${row.id}`}
+          compact
+          checked={row.limitOrderQuantityToInventory}
+          disabled={!access.canToggleLive}
+          onCheckedChange={(enabled) => onToggleLimit(row.id, enabled)}
+        />
+      </div>
       <div className="flex items-center">
         <ProductPhotoThumb
           name={display.merchandisingName}
@@ -386,7 +417,11 @@ function ProductCells({
       </div>
       <div className="flex items-center justify-end gap-3">
         {access.canView ? (
-          <button type="button" className={EDIT_LINK} onClick={() => onView(row)}>
+          <button
+            type="button"
+            className={EDIT_LINK}
+            onClick={() => onView(row)}
+          >
             View
           </button>
         ) : null}
@@ -407,13 +442,16 @@ function ProductDetailDrawer({
   product,
   catalog,
   sources,
+  onToggleLimit,
   onClose,
 }: {
   product: ProductForSale;
   catalog: Item[];
   sources: Source[];
+  onToggleLimit: (id: string, enabled: boolean) => void;
   onClose: () => void;
 }) {
+  const access = useContext(ProductAccessContext);
   const details = resolveProductDetails(product, catalog);
   const logo = sourceLogo(details.source, sources);
   const panelRef = useRef<HTMLElement>(null);
@@ -480,6 +518,19 @@ function ProductDetailDrawer({
           </span>
         </div>
 
+        <div className="mt-5 rounded-[10px] border border-[#00000014] px-3.5 py-3">
+          <LimitOrderQuantityCheckbox
+            id={`limit-qty-details-${product.id}`}
+            checked={product.limitOrderQuantityToInventory}
+            disabled={!access.canToggleLive}
+            onCheckedChange={(enabled) => onToggleLimit(product.id, enabled)}
+          />
+          <p className="mt-2 text-[12px] leading-relaxed text-[#6B6B6B]">
+            When this is on, customers cannot order more units than are
+            currently available in inventory.
+          </p>
+        </div>
+
         {details.photos.length > 0 ? (
           <div className="mt-5 flex flex-wrap gap-2.5">
             {details.photos.slice(0, 3).map((photo) => (
@@ -513,6 +564,7 @@ function SubcategoryTable({
   rows,
   catalog,
   onToggleLive,
+  onToggleLimit,
   onView,
   onReorder,
   onHeadingPointerDown,
@@ -521,6 +573,7 @@ function SubcategoryTable({
   rows: ProductForSale[];
   catalog: Item[];
   onToggleLive: (id: string, live: boolean) => void;
+  onToggleLimit: (id: string, enabled: boolean) => void;
   onView: (row: ProductForSale) => void;
   onReorder: (
     draggedId: string,
@@ -768,6 +821,7 @@ function SubcategoryTable({
             row={row}
             catalog={catalog}
             onToggleLive={onToggleLive}
+            onToggleLimit={onToggleLimit}
             onView={onView}
             interactive
             onHandlePointerDown={(event) => startDrag(event, row.id)}
@@ -807,24 +861,26 @@ function SubcategoryTable({
         <div className="overflow-hidden rounded-[12px] border border-[#00000014] bg-white">
           {renderHeading()}
           <div
-            className={cn(
-              TABLE_HEADER,
-              PRODUCT_MOBILE_COLUMNS,
-              "px-4 py-2",
-            )}
+            className={cn(TABLE_HEADER, PRODUCT_MOBILE_COLUMNS, "px-4 py-2")}
           >
             <span className="whitespace-nowrap">ID</span>
             <span className="min-w-0 truncate whitespace-nowrap">
               Merchandising Name
             </span>
             <span className="text-right whitespace-nowrap">Live</span>
+            <span
+              className="text-center whitespace-nowrap"
+              title="Limit order quantity to available inventory"
+            >
+              Limitation
+            </span>
             <span className="whitespace-nowrap">Photo</span>
           </div>
           {listMarker}
           {rows.map((row, index) => renderRow(row, index))}
         </div>
       ) : (
-        <ScrollTable minWidth={1220}>
+        <ScrollTable minWidth={1300}>
           {renderHeading()}
           <div>
             <div
@@ -838,6 +894,12 @@ function SubcategoryTable({
               <span aria-hidden />
               <span>ID</span>
               <span>Live</span>
+              <span
+                className="text-center"
+                title="Limit order quantity to available inventory"
+              >
+                Limitation
+              </span>
               <span>Photo</span>
               <span>Merchandising Name</span>
               <span>Source</span>
@@ -872,6 +934,7 @@ function SubcategoryTable({
                 row={draggedRow}
                 catalog={catalog}
                 onToggleLive={onToggleLive}
+                onToggleLimit={onToggleLimit}
                 onView={onView}
                 interactive={false}
               />
@@ -895,6 +958,7 @@ function SubcategoryStack({
   sections,
   catalog,
   onToggleLive,
+  onToggleLimit,
   onView,
   onReorderProducts,
   onReorder,
@@ -902,6 +966,7 @@ function SubcategoryStack({
   sections: Array<{ subcategory: string; rows: ProductForSale[] }>;
   catalog: Item[];
   onToggleLive: (id: string, live: boolean) => void;
+  onToggleLimit: (id: string, enabled: boolean) => void;
   onView: (row: ProductForSale) => void;
   onReorderProducts: (
     subcategory: string,
@@ -1151,6 +1216,7 @@ function SubcategoryStack({
                     rows={section.rows}
                     catalog={catalog}
                     onToggleLive={onToggleLive}
+                    onToggleLimit={onToggleLimit}
                     onView={onView}
                     onReorder={(draggedId, targetId, visibleIds) =>
                       onReorderProducts(
@@ -1215,6 +1281,7 @@ export default function ProductsForSalePage() {
     items: catalog,
     sources,
     categories,
+    setCategories,
     subcategoryRecords,
     setSubcategoryRecords,
     subcategoriesByCategory,
@@ -1283,7 +1350,7 @@ export default function ProductsForSalePage() {
     [catalog, filterCriteria, products],
   );
 
-  const listWindow = useLazyWindow(
+  const listWindow = usePagedList(
     filtered,
     `${search}|${tab}|${subcategoryFilter}|${distributorFilter}|${sourceFilter}`,
   );
@@ -1346,6 +1413,9 @@ export default function ProductsForSalePage() {
       setProducts((current) =>
         current.map((row) => (row.id === id ? { ...row, live: !live } : row)),
       );
+      setViewing((current) =>
+        current?.id === id ? { ...current, live: !live } : current,
+      );
       notifyApiError(
         new Error("This product is not linked to a server record."),
         "Failed to update live status.",
@@ -1363,6 +1433,67 @@ export default function ProductsForSalePage() {
     }
   }
 
+  function toggleLimit(id: string, enabled: boolean) {
+    if (!productAccess.canToggleLive) return;
+    const target = products.find((row) => row.id === id);
+    const apply = (value: boolean) => {
+      setProducts((current) =>
+        current.map((row) =>
+          row.id === id
+            ? { ...row, limitOrderQuantityToInventory: value }
+            : row,
+        ),
+      );
+      setViewing((current) =>
+        current?.id === id
+          ? { ...current, limitOrderQuantityToInventory: value }
+          : current,
+      );
+    };
+    apply(enabled);
+    if (target) {
+      persistLimitOrderQuantityToInventory(enabled, target.id, target.recordId);
+    }
+    const pathId = target ? recordRef(target) : undefined;
+    if (isApiConfigured() && target && !pathId) {
+      apply(!enabled);
+      persistLimitOrderQuantityToInventory(
+        !enabled,
+        target.id,
+        target.recordId,
+      );
+      notifyApiError(
+        new Error("This product is not linked to a server record."),
+        "Failed to update inventory limit.",
+      );
+    } else if (isApiConfigured() && target && pathId) {
+      void productsApi
+        .update(pathId, {
+          limitOrderQuantityToAvailableInventory: enabled,
+          limitOrderQuantityToInventory: enabled,
+        })
+        .then(async () => {
+          const saved = await confirmLimitOrderQuantitySaved(
+            pathId,
+            enabled,
+            productsApi.get,
+          );
+          if (!saved) {
+            throw new Error("The server did not save the inventory limit.");
+          }
+        })
+        .catch((error) => {
+          apply(!enabled);
+          persistLimitOrderQuantityToInventory(
+            !enabled,
+            target.id,
+            target.recordId,
+          );
+          notifyApiError(error, "Failed to update inventory limit.");
+        });
+    }
+  }
+
   function handleReorder(
     category: string,
     subcategory: string,
@@ -1371,29 +1502,39 @@ export default function ProductsForSalePage() {
     visibleIds: string[],
   ) {
     if (!productAccess.canChangePlacement) return;
-    setProducts((current) => {
-      const previous = current;
-      const next = reorderProductsInSubcategory(
-        current,
-        category,
-        subcategory,
-        draggedId,
-        targetId,
-        visibleIds,
-        catalog,
+    const next = reorderProductsInSubcategory(
+      products,
+      category,
+      subcategory,
+      draggedId,
+      targetId,
+      visibleIds,
+      catalog,
+    );
+    if (next === products) return;
+    const reorderedIds = new Set(visibleIds);
+    const previousOrder = new Map(
+      products
+        .filter((product) => reorderedIds.has(product.id))
+        .map((product) => [product.id, product.sortOrder] as const),
+    );
+    setProducts(next);
+    if (!isApiConfigured()) return;
+    const positions = next.flatMap((product) => {
+      if (!reorderedIds.has(product.id)) return [];
+      const id = recordRef(product);
+      return id ? [{ id, position: product.sortOrder }] : [];
+    });
+    if (!positions.length) return;
+    void productsApi.reorder(positions).catch((error) => {
+      // Roll back only the reordered rows so later edits are kept.
+      setProducts((current) =>
+        current.map((product) => {
+          const sortOrder = previousOrder.get(product.id);
+          return sortOrder === undefined ? product : { ...product, sortOrder };
+        }),
       );
-      if (isApiConfigured()) {
-        const positions = next.flatMap((product, index) => {
-          const id = recordRef(product);
-          return id ? [{ id, position: product.sortOrder ?? index }] : [];
-        });
-        if (!positions.length) return next;
-        void productsApi.reorder(positions).catch((error) => {
-          setProducts(previous);
-          notifyApiError(error, "Failed to reorder products.");
-        });
-      }
-      return next;
+      notifyApiError(error, "Failed to reorder products.");
     });
   }
 
@@ -1409,6 +1550,38 @@ export default function ProductsForSalePage() {
     void subcategoriesApi.reorder(items).catch((error) => {
       setSubcategoryRecords(previous);
       notifyApiError(error, "Failed to reorder subcategories.");
+    });
+  }
+
+  function handleCategoryReorder(orderedNames: string[]) {
+    if (!productAccess.canChangePlacement) return;
+    const previous = categories;
+    const base =
+      previous.length > 0
+        ? previous
+        : orderedNames.map((name, index) => ({
+            name,
+            position: index + 1,
+          }));
+    const next = applyCategoryNameOrder(base, orderedNames);
+    if (next === previous) return;
+    setCategories(next);
+    if (!isApiConfigured()) {
+      saveOfflineCategoryOrder(orderedNames);
+      return;
+    }
+    const items = categoryReorderPayload(next);
+    if (!items.length) {
+      setCategories(previous);
+      notifyApiError(
+        new Error("Categories are not linked to server records yet."),
+        "Failed to reorder categories.",
+      );
+      return;
+    }
+    void categoriesApi.reorder(items).catch((error) => {
+      setCategories(previous);
+      notifyApiError(error, "Failed to reorder categories.");
     });
   }
 
@@ -1446,199 +1619,209 @@ export default function ProductsForSalePage() {
 
   return (
     <ProductAccessContext.Provider value={productAccess}>
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#FAFAFA]">
-      <Header
-        title="Products For Sale"
-        toolbar={
-          <div className="flex w-full flex-wrap items-center gap-2 md:flex-nowrap">
-            <SearchField
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search"
-              aria-label="Search"
-            />
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#FAFAFA]">
+        <Header
+          title="Products For Sale"
+          toolbar={
+            <div className="flex w-full flex-wrap items-center gap-2 md:flex-nowrap">
+              <SearchField
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search"
+                aria-label="Search"
+              />
 
-            <Select
-              value={subcategoryFilter}
-              onChange={setSubcategoryFilter}
-              className="w-full sm:w-[150px]"
-              aria-label="Subcategory"
-              placeholder="Subcategory"
-              options={[
-                { value: "", label: "Subcategory" },
-                ...subcategoryOptions.map((subcategory) => ({
-                  value: subcategory,
-                  label: subcategory,
-                })),
-              ]}
-            />
+              <Select
+                value={subcategoryFilter}
+                onChange={setSubcategoryFilter}
+                className="w-full sm:w-[150px]"
+                aria-label="Subcategory"
+                placeholder="Subcategory"
+                options={[
+                  { value: "", label: "Subcategory" },
+                  ...subcategoryOptions.map((subcategory) => ({
+                    value: subcategory,
+                    label: subcategory,
+                  })),
+                ]}
+              />
 
-            <Select
-              value={distributorFilter}
-              onChange={setDistributorFilter}
-              className="w-full sm:w-[150px]"
-              aria-label="Distributor"
-              placeholder="Distributor"
-              options={[
-                { value: "", label: "Distributor" },
-                ...distributorOptions.map((name) => ({
-                  value: name,
-                  label: name,
-                })),
-              ]}
-            />
+              <Select
+                value={distributorFilter}
+                onChange={setDistributorFilter}
+                className="w-full sm:w-[150px]"
+                aria-label="Distributor"
+                placeholder="Distributor"
+                options={[
+                  { value: "", label: "Distributor" },
+                  ...distributorOptions.map((name) => ({
+                    value: name,
+                    label: name,
+                  })),
+                ]}
+              />
 
-            <Select
-              value={sourceFilter}
-              onChange={setSourceFilter}
-              className="w-full sm:w-[160px]"
-              aria-label="Source"
-              placeholder="Source"
-              options={[
-                { value: "", label: "Source" },
-                ...sourceOptions.map((name) => ({
-                  value: name,
-                  label: name,
-                })),
-              ]}
-            />
+              <Select
+                value={sourceFilter}
+                onChange={setSourceFilter}
+                className="w-full sm:w-[160px]"
+                aria-label="Source"
+                placeholder="Source"
+                options={[
+                  { value: "", label: "Source" },
+                  ...sourceOptions.map((name) => ({
+                    value: name,
+                    label: name,
+                  })),
+                ]}
+              />
 
-            {productAccess.canAdd ? (
-              <Button
-                variant="primary"
-                onClick={() => setAddOpen(true)}
-                className="w-full sm:ml-auto sm:w-auto"
+              {productAccess.canAdd ? (
+                <Button
+                  variant="primary"
+                  onClick={() => setAddOpen(true)}
+                  className="w-full sm:ml-auto sm:w-auto"
+                >
+                  <Plus size={14} />
+                  Add Product for Sale
+                </Button>
+              ) : null}
+            </div>
+          }
+          below={
+            <DraggableCategoryTabs
+              aria-label="Product categories"
+              categories={categoryNames}
+              value={tabs.includes(tab) ? tab : "All"}
+              onChange={selectTab}
+              onReorder={handleCategoryReorder}
+              canReorder={productAccess.canChangePlacement}
+            />
+          }
+        />
+
+        <div className="relative min-h-0 flex-1 bg-[#FAFAFA]">
+          <div className="h-full overflow-auto px-4 py-5 md:px-7 md:py-5">
+            {!catalogReady ? (
+              <AppLoader variant="table" label="Loading products" />
+            ) : filtered.length === 0 || grouped.length === 0 ? (
+              <EmptyStateBox
+                variant="dashed"
+                className="rounded-[10px] bg-white px-6 py-16 text-[14px]"
               >
-                <Plus size={14} />
-                Add Product for Sale
-              </Button>
-            ) : null}
-          </div>
-        }
-        below={
-          <Tabs
-            aria-label="Product categories"
-            items={tabs.map((entry) => ({ id: entry, label: entry }))}
-            value={tabs.includes(tab) ? tab : "All"}
-            onChange={selectTab}
-          />
-        }
-      />
-
-      <div className="relative min-h-0 flex-1 bg-[#FAFAFA]">
-        <div className="h-full overflow-auto px-4 py-5 md:px-7 md:py-5">
-          {!catalogReady ? (
-            <AppLoader variant="table" label="Loading products" />
-          ) : filtered.length === 0 || grouped.length === 0 ? (
-            <EmptyStateBox
-              variant="dashed"
-              className="rounded-[10px] bg-white px-6 py-16 text-[14px]"
-            >
-              {getProductsForSaleEmptyMessage(products.length, filterCriteria)}
-            </EmptyStateBox>
-          ) : (
-            <div className="space-y-8">
-              {grouped.map(({ category, subcategories }) => {
-                const known = new Set(
-                  subcategoriesForCategory(
-                    subcategoriesByCategory,
-                    category,
-                  ).map((name) => name.trim().toLowerCase()),
-                );
-                const sortable = subcategories.filter((section) =>
-                  known.has(section.subcategory.trim().toLowerCase()),
-                );
-                const rest = subcategories.filter(
-                  (section) =>
-                    !known.has(section.subcategory.trim().toLowerCase()),
-                );
-                return (
-                  <section key={category}>
-                    <h2 className="mb-3 text-[18px] font-semibold text-[#111118]">
-                      {category}
-                    </h2>
-                    <SubcategoryStack
-                      sections={sortable}
-                      catalog={catalog}
-                      onToggleLive={toggleLive}
-                      onView={setViewing}
-                      onReorderProducts={(
-                        subcategory,
-                        draggedId,
-                        targetId,
-                        visibleIds,
-                      ) =>
-                        handleReorder(
-                          category,
+                {getProductsForSaleEmptyMessage(
+                  products.length,
+                  filterCriteria,
+                )}
+              </EmptyStateBox>
+            ) : (
+              <div className="space-y-8">
+                {grouped.map(({ category, subcategories }) => {
+                  const known = new Set(
+                    subcategoriesForCategory(
+                      subcategoriesByCategory,
+                      category,
+                    ).map((name) => name.trim().toLowerCase()),
+                  );
+                  const sortable = subcategories.filter((section) =>
+                    known.has(section.subcategory.trim().toLowerCase()),
+                  );
+                  const rest = subcategories.filter(
+                    (section) =>
+                      !known.has(section.subcategory.trim().toLowerCase()),
+                  );
+                  return (
+                    <section key={category}>
+                      <h2 className="mb-3 text-[18px] font-semibold text-[#111118]">
+                        {category}
+                      </h2>
+                      <SubcategoryStack
+                        sections={sortable}
+                        catalog={catalog}
+                        onToggleLive={toggleLive}
+                        onToggleLimit={toggleLimit}
+                        onView={setViewing}
+                        onReorderProducts={(
                           subcategory,
                           draggedId,
                           targetId,
                           visibleIds,
-                        )
-                      }
-                      onReorder={(orderedNames) =>
-                        handleSubcategoryReorder(category, orderedNames)
-                      }
-                    />
-                    {rest.length > 0 ? (
-                      <div
-                        className={cn(
-                          sortable.length > 0 && "mt-4",
-                          "space-y-4",
-                        )}
-                      >
-                        {rest.map(({ subcategory, rows }) => (
-                          <SubcategoryTable
-                            key={`${category}-${subcategory || "other"}`}
-                            title={formatSubcategoryTitle(subcategory)}
-                            rows={rows}
-                            catalog={catalog}
-                            onToggleLive={toggleLive}
-                            onView={setViewing}
-                            onReorder={(draggedId, targetId, visibleIds) =>
-                              handleReorder(
-                                category,
-                                subcategory,
-                                draggedId,
-                                targetId,
-                                visibleIds,
-                              )
-                            }
-                          />
-                        ))}
-                      </div>
-                    ) : null}
-                  </section>
-                );
-              })}
-              <InfiniteScrollSentinel
-                hasMore={listWindow.hasMore}
-                loadedCount={listWindow.loadedCount}
-                onLoadMore={listWindow.loadMore}
-              />
-            </div>
-          )}
-        </div>
+                        ) =>
+                          handleReorder(
+                            category,
+                            subcategory,
+                            draggedId,
+                            targetId,
+                            visibleIds,
+                          )
+                        }
+                        onReorder={(orderedNames) =>
+                          handleSubcategoryReorder(category, orderedNames)
+                        }
+                      />
+                      {rest.length > 0 ? (
+                        <div
+                          className={cn(
+                            sortable.length > 0 && "mt-4",
+                            "space-y-4",
+                          )}
+                        >
+                          {rest.map(({ subcategory, rows }) => (
+                            <SubcategoryTable
+                              key={`${category}-${subcategory || "other"}`}
+                              title={formatSubcategoryTitle(subcategory)}
+                              rows={rows}
+                              catalog={catalog}
+                              onToggleLive={toggleLive}
+                              onToggleLimit={toggleLimit}
+                              onView={setViewing}
+                              onReorder={(draggedId, targetId, visibleIds) =>
+                                handleReorder(
+                                  category,
+                                  subcategory,
+                                  draggedId,
+                                  targetId,
+                                  visibleIds,
+                                )
+                              }
+                            />
+                          ))}
+                        </div>
+                      ) : null}
+                    </section>
+                  );
+                })}
+                <PaginationBar
+                  page={listWindow.page}
+                  total={listWindow.total}
+                  pageSize={listWindow.pageSize}
+                  onPageChange={listWindow.setPage}
+                  onPageSizeChange={listWindow.setPageSize}
+                />
+              </div>
+            )}
+          </div>
 
-        <AddProductForSaleModal
-          open={addOpen}
-          onClose={() => setAddOpen(false)}
-          onAdd={handleAdd}
-          catalog={catalog}
-          existingProducts={products}
-          excludedItemIds={excludedItemIds}
-        />
-
-        {viewingProduct ? (
-          <ProductDetailDrawer
-            product={viewingProduct}
+          <AddProductForSaleModal
+            open={addOpen}
+            onClose={() => setAddOpen(false)}
+            onAdd={handleAdd}
             catalog={catalog}
-            sources={sources}
-            onClose={() => setViewing(null)}
+            existingProducts={products}
+            excludedItemIds={excludedItemIds}
           />
-        ) : null}
+
+          {viewingProduct ? (
+            <ProductDetailDrawer
+              product={viewingProduct}
+              catalog={catalog}
+              sources={sources}
+              onToggleLimit={toggleLimit}
+              onClose={() => setViewing(null)}
+            />
+          ) : null}
+        </div>
       </div>
-    </div>
     </ProductAccessContext.Provider>
   );
 }

@@ -41,7 +41,10 @@ export function placeFloatingMenu(
     Math.max(PAD, window.innerWidth - PAD - width),
   );
 
-  const spaceBelow = Math.max(0, window.innerHeight - anchor.bottom - gap - PAD);
+  const spaceBelow = Math.max(
+    0,
+    window.innerHeight - anchor.bottom - gap - PAD,
+  );
   const spaceAbove = Math.max(0, anchor.top - gap - PAD);
   const needed =
     options.contentHeight && options.contentHeight > 0
@@ -50,10 +53,7 @@ export function placeFloatingMenu(
 
   const openAbove = spaceBelow < needed && spaceAbove > spaceBelow;
   const available = openAbove ? spaceAbove : spaceBelow;
-  const maxHeight = Math.min(
-    preferredMax,
-    Math.max(MIN_PANEL, available),
-  );
+  const maxHeight = Math.min(preferredMax, Math.max(MIN_PANEL, available));
 
   if (openAbove) {
     return {

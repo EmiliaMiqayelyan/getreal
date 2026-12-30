@@ -50,7 +50,9 @@ export function Select({
     maxHeight: 240,
   });
 
-  const cleanOptions = options.filter((option) => option.label.trim().length > 0);
+  const cleanOptions = options.filter(
+    (option) => option.label.trim().length > 0,
+  );
   const selected = cleanOptions.find((option) => option.value === value);
   const displayLabel = selected?.label || placeholder || "";
 
@@ -69,7 +71,11 @@ export function Select({
     }
 
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") {
+        // Close only this popover, not a dialog underneath it.
+        event.stopPropagation();
+        setOpen(false);
+      }
     }
 
     document.addEventListener("mousedown", onPointerDown);
@@ -94,7 +100,7 @@ export function Select({
         aria-controls={listId}
         onClick={() => setOpen((current) => !current)}
         className={cn(
-          "relative flex cursor-pointer items-center text-left outline-none transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+          "relative flex cursor-pointer items-center text-left transition-colors outline-none disabled:cursor-not-allowed disabled:opacity-50",
           isFlat
             ? "h-auto w-auto gap-1 border-0 bg-transparent p-0 text-[13px]"
             : cn(
@@ -113,7 +119,7 @@ export function Select({
           <ChevronDown
             size={14}
             className={cn(
-              "shrink-0 text-muted transition-transform",
+              "text-muted shrink-0 transition-transform",
               open && "rotate-180",
             )}
           />
@@ -123,7 +129,7 @@ export function Select({
           <ChevronDown
             size={14}
             className={cn(
-              "pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-muted transition-transform",
+              "text-muted pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 transition-transform",
               open && "rotate-180",
             )}
           />
@@ -154,7 +160,11 @@ export function Select({
                     key={`${option.value}::${option.label}::${index}`}
                     role="presentation"
                     className="m-0 block h-9 max-h-9 min-h-9 shrink-0 list-none overflow-hidden p-0"
-                    style={{ height: ROW_H, maxHeight: ROW_H, minHeight: ROW_H }}
+                    style={{
+                      height: ROW_H,
+                      maxHeight: ROW_H,
+                      minHeight: ROW_H,
+                    }}
                   >
                     <button
                       type="button"
@@ -229,7 +239,9 @@ export function MultiSelect({
     maxHeight: 280,
   });
 
-  const cleanOptions = options.filter((option) => option.label.trim().length > 0);
+  const cleanOptions = options.filter(
+    (option) => option.label.trim().length > 0,
+  );
   const searchable = cleanOptions.length >= searchableWhen;
   const normalizedQuery = query.trim().toLowerCase();
   const visibleOptions =
@@ -239,7 +251,9 @@ export function MultiSelect({
         )
       : cleanOptions;
   const selectedLabels = values
-    .map((value) => cleanOptions.find((option) => option.value === value)?.label)
+    .map(
+      (value) => cleanOptions.find((option) => option.value === value)?.label,
+    )
     .filter((label): label is string => Boolean(label));
   const displayLabel = selectedLabels.join(", ") || placeholder || "";
 
@@ -261,7 +275,11 @@ export function MultiSelect({
     }
 
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") {
+        // Close only this popover, not a dialog underneath it.
+        event.stopPropagation();
+        setOpen(false);
+      }
     }
 
     document.addEventListener("mousedown", onPointerDown);
@@ -295,7 +313,7 @@ export function MultiSelect({
         aria-controls={listId}
         onClick={() => setOpen((current) => !current)}
         className={cn(
-          "relative flex max-w-full cursor-pointer items-center text-left outline-none transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+          "relative flex max-w-full cursor-pointer items-center text-left transition-colors outline-none disabled:cursor-not-allowed disabled:opacity-50",
           isFlat
             ? "h-auto w-full min-w-0 gap-1 border-0 bg-transparent p-0 text-[13px]"
             : cn(
@@ -312,7 +330,7 @@ export function MultiSelect({
           <ChevronDown
             size={14}
             className={cn(
-              "shrink-0 text-muted transition-transform",
+              "text-muted shrink-0 transition-transform",
               open && "rotate-180",
             )}
           />
@@ -322,7 +340,7 @@ export function MultiSelect({
           <ChevronDown
             size={14}
             className={cn(
-              "pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-muted transition-transform",
+              "text-muted pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 transition-transform",
               open && "rotate-180",
             )}
           />

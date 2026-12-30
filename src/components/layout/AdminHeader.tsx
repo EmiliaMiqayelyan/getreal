@@ -44,15 +44,12 @@ export function Header({
 
   return (
     <div className={cn("shrink-0", className)}>
-      <header className="relative border-b border-border bg-white">
+      <header className="border-border relative border-b bg-white">
         <div
-          className={cn(
-            ROW,
-            "min-h-[52px] justify-between gap-4 md:h-[52px]",
-          )}
+          className={cn(ROW, "min-h-[52px] justify-between gap-4 md:h-[52px]")}
         >
           <h1 className={cn("relative z-10 min-w-0", PAGE_TITLE)}>{title}</h1>
-          <div className="relative z-10 flex shrink-0 items-center border-l border-border pl-5">
+          <div className="border-border relative z-10 flex shrink-0 items-center border-l pl-5">
             <UserMenu className="items-center" />
           </div>
         </div>

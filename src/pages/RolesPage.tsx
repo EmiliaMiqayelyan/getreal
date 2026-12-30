@@ -14,8 +14,8 @@ import { PINNED_HEADER, SUB_ROW_PAD, TABLE_HEADER } from "@/constants/table";
 import { useRolesUsers } from "@/context/RolesUsersContext";
 import { useApiFeedback } from "@/hooks/useApiFeedback";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
-import { useLazyWindow } from "@/hooks/useLazyWindow";
-import { InfiniteScrollSentinel } from "@/components/ui/InfiniteScrollSentinel";
+import { usePagedList } from "@/hooks/usePagedList";
+import { PaginationBar } from "@/components/ui/PaginationBar";
 import { useScrollLock } from "@/hooks/useScrollLock";
 import {
   isApiConfigured,
@@ -197,11 +197,14 @@ export default function RolesPage() {
   managedRolesRef.current = managedRoles;
   useScrollLock(modalOpen);
 
+  /** Latest flushQueuedSave, so unmount can send saves still waiting on a timer. */
+  const flushQueuedSaveRef = useRef<(userId: string) => void>(() => {});
+
   useEffect(() => {
     const queued = queuedSaves.current;
+    const flushRef = flushQueuedSaveRef;
     return () => {
-      for (const entry of queued.values()) clearTimeout(entry.timer);
-      queued.clear();
+      for (const userId of [...queued.keys()]) flushRef.current(userId);
     };
   }, []);
 
@@ -233,7 +236,7 @@ export default function RolesPage() {
     });
   }, [query, roleFilter, users]);
 
-  const userWindow = useLazyWindow(filteredUsers, `${query}|${roleFilter}`);
+  const userWindow = usePagedList(filteredUsers, `${query}|${roleFilter}`);
 
   function permissionsFor(user: RoleUser) {
     return draftPermissions[user.id] ?? user.permissions;
@@ -271,8 +274,11 @@ export default function RolesPage() {
         role,
         user.personalPermissions,
       );
+      // Only drop the draft this save sent; a newer click made while the
+      // request was in flight must stay visible until its own save lands.
       const clearDraft = () =>
         setDraftPermissions((current) => {
+          if (current[user.id] !== permissions) return current;
           const draft = { ...current };
           delete draft[user.id];
           return draft;
@@ -350,6 +356,7 @@ export default function RolesPage() {
     },
     [savePersonalPermissions],
   );
+  flushQueuedSaveRef.current = flushQueuedSave;
 
   const loadPersonalPermissions = useCallback(
     async (user: RoleUser) => {
@@ -438,6 +445,7 @@ export default function RolesPage() {
   }
 
   function openCreateModal() {
+    editRequestRef.current += 1;
     setDraft(emptyDraft());
     setFormErrors({});
     setModalOpen(true);
@@ -445,13 +453,15 @@ export default function RolesPage() {
 
   function openEditModal(user: RoleUser) {
     if (isUnassignedRoleRow(user)) {
+      editRequestRef.current += 1;
       setDraft({ ...emptyDraft(), type: user.type });
       setFormErrors({});
       setModalOpen(true);
       return;
     }
     const requestId = ++editRequestRef.current;
-    setDraft(toDraft(user));
+    const initial = toDraft(user);
+    setDraft(initial);
     setFormErrors({});
     setModalOpen(true);
     const pathId =
@@ -465,18 +475,27 @@ export default function RolesPage() {
       .getById(pathId)
       .then((remote) => {
         if (requestId !== editRequestRef.current) return;
+        // Only fill fields the user has not edited since the modal opened.
         setDraft((current) =>
           current.id === user.id
             ? {
                 ...current,
                 name:
-                  [remote.firstName, remote.lastName]
-                    .filter(Boolean)
-                    .join(" ") ||
-                  remote.name ||
-                  current.name,
-                email: remote.email || current.email,
-                phone: remote.phoneNumber || remote.phone || current.phone,
+                  current.name !== initial.name
+                    ? current.name
+                    : [remote.firstName, remote.lastName]
+                        .filter(Boolean)
+                        .join(" ") ||
+                      remote.name ||
+                      current.name,
+                email:
+                  current.email !== initial.email
+                    ? current.email
+                    : remote.email || current.email,
+                phone:
+                  current.phone !== initial.phone
+                    ? current.phone
+                    : remote.phoneNumber || remote.phone || current.phone,
               }
             : current,
         );
@@ -1022,15 +1041,17 @@ export default function RolesPage() {
                                       label={group.accessLabel}
                                       {...checkboxProps(group.accessKey)}
                                     />
-                                    <div className="space-y-2.5 border-l border-[#00000014] pl-3">
-                                      {group.actions.map((action) => (
-                                        <PermissionCheckbox
-                                          key={action.key}
-                                          label={action.label}
-                                          {...checkboxProps(action.key)}
-                                        />
-                                      ))}
-                                    </div>
+                                    {group.actions.length > 0 ? (
+                                      <div className="space-y-2.5 border-l border-[#00000014] pl-3">
+                                        {group.actions.map((action) => (
+                                          <PermissionCheckbox
+                                            key={action.key}
+                                            label={action.label}
+                                            {...checkboxProps(action.key)}
+                                          />
+                                        ))}
+                                      </div>
+                                    ) : null}
                                   </div>
                                 </div>
                               ))}
@@ -1042,12 +1063,14 @@ export default function RolesPage() {
                   );
                 })}
               </div>
-              <InfiniteScrollSentinel
-                hasMore={userWindow.hasMore}
-                loadedCount={userWindow.loadedCount}
-                onLoadMore={userWindow.loadMore}
-              />
             </ScrollTable>
+            <PaginationBar
+              page={userWindow.page}
+              total={userWindow.total}
+              pageSize={userWindow.pageSize}
+              onPageChange={userWindow.setPage}
+              onPageSizeChange={userWindow.setPageSize}
+            />
           </>
         )}
       </div>

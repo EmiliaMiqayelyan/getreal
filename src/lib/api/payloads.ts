@@ -83,28 +83,29 @@ function isPersistableDocumentUrl(url: string | undefined): url is string {
 export async function resolveDistributorDocuments(
   documents: DistributorDocument[],
 ): Promise<DistributorDocument[]> {
-  const resolved: DistributorDocument[] = [];
-  for (const doc of documents) {
-    if (doc.file) {
-      const url = await persistDocumentFile(doc.file);
-      resolved.push({
-        id: doc.id,
-        name: doc.name,
-        size: doc.size,
-        url,
-      });
-      continue;
-    }
-    if (isPersistableDocumentUrl(doc.url)) {
-      resolved.push({
-        id: doc.id,
-        name: doc.name,
-        size: doc.size,
-        url: doc.url,
-      });
-    }
-  }
-  return resolved;
+  const resolved = await Promise.all(
+    documents.map(async (doc): Promise<DistributorDocument | null> => {
+      if (doc.file) {
+        const url = await persistDocumentFile(doc.file);
+        return {
+          id: doc.id,
+          name: doc.name,
+          size: doc.size,
+          url,
+        };
+      }
+      if (isPersistableDocumentUrl(doc.url)) {
+        return {
+          id: doc.id,
+          name: doc.name,
+          size: doc.size,
+          url: doc.url,
+        };
+      }
+      return null;
+    }),
+  );
+  return resolved.filter((doc): doc is DistributorDocument => doc !== null);
 }
 
 function toApiDocuments(
@@ -337,6 +338,12 @@ export function toCreateProductPayload(
     sellingPrice: dollarsToCents(product.salesPrice),
     description: product.description || undefined,
     isLive: Boolean(product.live),
+    limitOrderQuantityToAvailableInventory: Boolean(
+      product.limitOrderQuantityToInventory,
+    ),
+    limitOrderQuantityToInventory: Boolean(
+      product.limitOrderQuantityToInventory,
+    ),
     position: Math.round(product.sortOrder || 0),
   };
 }

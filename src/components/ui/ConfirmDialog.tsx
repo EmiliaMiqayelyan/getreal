@@ -12,6 +12,8 @@ type ConfirmDialogProps = {
   confirmLabel?: string;
   cancelLabel?: string;
   confirmVariant?: ButtonVariant;
+  /** Stack above another modal when this confirm is nested. */
+  zIndexClass?: string;
 };
 
 /** Shared confirmation dialog built on Modal. */
@@ -24,6 +26,7 @@ export function ConfirmDialog({
   confirmLabel = "Confirm",
   cancelLabel = "Cancel",
   confirmVariant = "dark",
+  zIndexClass = "z-[70]",
 }: ConfirmDialogProps) {
   const [confirming, setConfirming] = useState(false);
 
@@ -51,7 +54,7 @@ export function ConfirmDialog({
       title={title}
       onClose={requestClose}
       size="sm"
-      zIndexClass="z-[70]"
+      zIndexClass={zIndexClass}
       footer={
         <>
           <Button variant="ghost" onClick={requestClose} disabled={confirming}>
@@ -68,7 +71,7 @@ export function ConfirmDialog({
         </>
       }
     >
-      <p className="text-[14px] text-foreground">{message}</p>
+      <p className="text-foreground text-[14px]">{message}</p>
     </Modal>
   );
 }

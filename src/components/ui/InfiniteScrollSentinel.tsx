@@ -49,10 +49,7 @@ export function InfiniteScrollSentinel({
   if (!hasMore && !loading) return null;
 
   return (
-    <div
-      ref={ref}
-      className="flex min-h-10 items-center justify-center py-3"
-    >
+    <div ref={ref} className="flex min-h-10 items-center justify-center py-3">
       {loading ? (
         <AppLoader variant="inline" size="sm" label="Loading more" />
       ) : (

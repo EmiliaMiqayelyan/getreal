@@ -7,7 +7,7 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default defineConfig([
-  globalIgnores(["dist/**", "node_modules/**"]),
+  globalIgnores(["dist/**", "node_modules/**", ".tmp-ui-verify/**"]),
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
@@ -26,6 +26,30 @@ export default defineConfig([
         "warn",
         { allowConstantExport: true },
       ],
+      // `_name` marks a parameter or destructured prop that is intentionally unused.
+      "@typescript-eslint/no-unused-vars": [
+        "error",
+        {
+          argsIgnorePattern: "^_",
+          varsIgnorePattern: "^_",
+          destructuredArrayIgnorePattern: "^_",
+          ignoreRestSiblings: true,
+        },
+      ],
+    },
+  },
+  {
+    // Context modules export their provider together with the matching hook.
+    files: ["src/context/**/*.tsx"],
+    rules: {
+      "react-refresh/only-export-components": "off",
+    },
+  },
+  {
+    // Puppeteer-style verification scripts: Node at top level, browser code inside page.evaluate.
+    files: ["scripts/**/*.{js,mjs}"],
+    languageOptions: {
+      globals: { ...globals.node, ...globals.browser },
     },
   },
   eslintConfigPrettier,

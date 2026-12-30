@@ -1,6 +1,10 @@
 import type { ManagedRole, RolePermissions, RoleUser } from "@/types/admin";
 import { ADMIN_USERS } from "@/data/admin";
-import { getRole, getSessionPermissionNames, getSessionProfile } from "@/lib/auth";
+import {
+  getRole,
+  getSessionPermissionNames,
+  getSessionProfile,
+} from "@/lib/auth";
 import {
   ADMIN_ROLE_PERMISSIONS,
   MANAGER_ROLE_PERMISSIONS,
@@ -250,7 +254,9 @@ export function permissionKeyForPath(
 }
 
 function roleAllowsPage(route: string): boolean {
-  const role = (getSessionProfile().role || getRole() || "").trim().toLowerCase();
+  const role = (getSessionProfile().role || getRole() || "")
+    .trim()
+    .toLowerCase();
   if (!role) return true;
   const allow = ROLE_PAGE_ALLOW[role];
   if (!allow) return true;

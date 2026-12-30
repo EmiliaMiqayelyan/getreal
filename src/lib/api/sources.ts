@@ -1,6 +1,12 @@
+import { DEFAULT_PAGE_LIMIT } from "@/constants/pagination";
+
 import { apiRequest } from "./client";
 import type { ApiSource } from "./types";
-import { normalizeNamedList, pickNamedEntity } from "./normalize";
+import {
+  normalizeNamedList,
+  normalizePaginatedList,
+  pickNamedEntity,
+} from "./normalize";
 
 export type CreateSourcePayload = {
   name: string;
@@ -27,11 +33,38 @@ export const sourcesApi = {
     );
   },
 
+  listPage(
+    params: {
+      page?: number;
+      limit?: number;
+      search?: string;
+      distributorId?: string;
+      signal?: AbortSignal;
+    } = {},
+  ) {
+    const page = params.page ?? 1;
+    const limit = params.limit ?? DEFAULT_PAGE_LIMIT;
+    const search = new URLSearchParams();
+    search.set("page", String(page));
+    search.set("limit", String(limit));
+    if (params.search) search.set("search", params.search);
+    if (params.distributorId) search.set("distributorId", params.distributorId);
+    return apiRequest<unknown>(`/sources?${search.toString()}`, {
+      signal: params.signal,
+      preserveEnvelope: true,
+    }).then((payload) =>
+      normalizePaginatedList<ApiSource>(
+        payload,
+        ["sources", "data", "results"],
+        { page, limit },
+      ),
+    );
+  },
+
   getById(id: string) {
     return apiRequest<unknown>(`/sources/${id}`).then(
       (payload) =>
-        pickNamedEntity<ApiSource>(payload, "source") ??
-        (payload as ApiSource),
+        pickNamedEntity<ApiSource>(payload, "source") ?? (payload as ApiSource),
     );
   },
 
@@ -41,8 +74,7 @@ export const sourcesApi = {
       body: JSON.stringify(body),
     }).then(
       (payload) =>
-        pickNamedEntity<ApiSource>(payload, "source") ??
-        (payload as ApiSource),
+        pickNamedEntity<ApiSource>(payload, "source") ?? (payload as ApiSource),
     );
   },
 
@@ -52,8 +84,7 @@ export const sourcesApi = {
       body: JSON.stringify(body),
     }).then(
       (payload) =>
-        pickNamedEntity<ApiSource>(payload, "source") ??
-        (payload as ApiSource),
+        pickNamedEntity<ApiSource>(payload, "source") ?? (payload as ApiSource),
     );
   },
 

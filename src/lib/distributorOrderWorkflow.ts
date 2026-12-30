@@ -135,7 +135,10 @@ function dateIdFromAggregateEntry(
  * Calendar days that have customer orders, exactly as the server groups them,
  * so each one can be sent back as `?deliveryDate=`.
  */
-export function aggregateDemandDayIds(demand: AggregateDemand, today = new Date()) {
+export function aggregateDemandDayIds(
+  demand: AggregateDemand,
+  today = new Date(),
+) {
   return [
     ...new Set(
       (demand.dates ?? [])
@@ -177,42 +180,64 @@ export function aggregateDemandHasItems(demand: AggregateDemand) {
   return found;
 }
 
-/** Stable line identity so a per-date payload can be compared with the summary. */
-export function aggregateDemandItemKeys(demand: AggregateDemand) {
-  const keys: string[] = [];
-  eachAggregateItem(demand, (item) => {
-    keys.push(
-      [item.itemId, item.itemCode, item.itemName, item.customerOrderTotal].join(
-        "|",
-      ),
-    );
+/** Position of the first entry carrying each key, for O(1) "first match" lookups. */
+type FirstIndex<T> = { list: T[]; positions: Map<string, number> };
+
+function indexFirstByKeys<T>(
+  list: T[],
+  keysOf: (entry: T) => (string | undefined)[],
+): FirstIndex<T> {
+  const positions = new Map<string, number>();
+  list.forEach((entry, position) => {
+    for (const key of keysOf(entry)) {
+      if (key && !positions.has(key)) positions.set(key, position);
+    }
   });
-  return keys.sort();
+  return { list, positions };
+}
+
+/** Same result as `list.find` matching any non-empty ref against the indexed keys. */
+function firstMatch<T>(index: FirstIndex<T>, refs: string[]): T | undefined {
+  let best = -1;
+  for (const ref of refs) {
+    if (!ref) continue;
+    const position = index.positions.get(ref);
+    if (position !== undefined && (best === -1 || position < best)) {
+      best = position;
+    }
+  }
+  return best === -1 ? undefined : index.list[best];
+}
+
+function indexProducts(products: ProductForSale[]) {
+  return indexFirstByKeys(products, (entry) => [
+    entry.itemId,
+    entry.id,
+    entry.recordId,
+  ]);
+}
+
+function indexCatalogItems(items: Item[]) {
+  return indexFirstByKeys(items, (item) => [item.recordId, item.id]);
 }
 
 function resolveOrderProductId(
   explicitProductId: string | undefined,
   itemId: string,
   itemCode: string,
-  products: ProductForSale[],
+  products: FirstIndex<ProductForSale>,
 ) {
   if (explicitProductId && isUuid(explicitProductId)) return explicitProductId;
-  const refs = [itemId, itemCode].filter(Boolean);
-  const product = products.find((entry) =>
-    refs.some(
-      (ref) =>
-        entry.itemId === ref || entry.id === ref || entry.recordId === ref,
-    ),
-  );
+  const product = firstMatch(products, [itemId, itemCode]);
   return product ? recordRef(product) : undefined;
 }
 
-function findCatalogItem(itemId: string, itemCode: string, items: Item[]) {
-  return items.find(
-    (item) =>
-      (itemId !== "" && (item.recordId === itemId || item.id === itemId)) ||
-      (itemCode !== "" && (item.id === itemCode || item.recordId === itemCode)),
-  );
+function findCatalogItem(
+  itemId: string,
+  itemCode: string,
+  items: FirstIndex<Item>,
+) {
+  return firstMatch(items, [itemId, itemCode]);
 }
 
 function inferSourcePer(label?: string | null): "Unit" | "Case" | undefined {
@@ -225,14 +250,8 @@ function inferSourcePer(label?: string | null): "Unit" | "Case" | undefined {
   return undefined;
 }
 
-function resolveUnit(
-  itemId: string,
-  itemCode: string,
-  items: Item[],
-  apiUnit?: string,
-) {
+function resolveUnit(match: Item | undefined, apiUnit?: string) {
   if (apiUnit?.trim()) return apiUnit.trim();
-  const match = findCatalogItem(itemId, itemCode, items);
   if (!match) return "";
   const single = match.singleItemUnit.trim();
   if (single) return single;
@@ -263,6 +282,8 @@ export function mapAggregateDemand(input: {
     ),
   );
   const buckets = new Map<string, WorkingOrderRow[]>();
+  const productIndex = indexProducts(input.products);
+  const itemIndex = indexCatalogItems(input.items);
 
   for (const distributor of input.demand.distributors ?? []) {
     const distributorName = distributor.name?.trim() || "Distributor";
@@ -274,12 +295,10 @@ export function mapAggregateDemand(input: {
           const itemId = item.itemId?.trim() || "";
           const itemCode = item.itemCode?.trim() || "";
           const itemName = item.itemName?.trim() || "Item";
-          const catalogItem = findCatalogItem(itemId, itemCode, input.items);
+          const catalogItem = findCatalogItem(itemId, itemCode, itemIndex);
           const sourcePer =
             catalogItem?.sourcePer ??
-            inferSourcePer(
-              item.buyingUnit || item.singleItemUnit || item.unit,
-            );
+            inferSourcePer(item.buyingUnit || item.singleItemUnit || item.unit);
           const piecesPerCase =
             sourcePer === "Case"
               ? Math.max(
@@ -346,7 +365,7 @@ export function mapAggregateDemand(input: {
               item.productId,
               itemId,
               itemCode,
-              input.products,
+              productIndex,
             ),
             options: [
               {
@@ -358,9 +377,7 @@ export function mapAggregateDemand(input: {
                 source: item.sourceName?.trim() || sourceName,
                 price: centsToDollars(readNumber(item.buyingPrice)),
                 unit: resolveUnit(
-                  itemId,
-                  itemCode,
-                  input.items,
+                  catalogItem,
                   // Prefer the piece label; Case items only have buyingUnit.
                   item.singleItemUnit || item.buyingUnit || item.unit,
                 ),
@@ -408,16 +425,28 @@ export function mapAggregateDemand(input: {
 
 /** One Order List per chip date; lines from days in the same week are summed. */
 export function mergeDemandByDate(orders: DemandOrder[]): DemandOrder[] {
-  const byDate = new Map<string, DemandOrder>();
+  const byDate = new Map<
+    string,
+    { order: DemandOrder; lineIndex: Map<string, number> }
+  >();
   for (const order of orders) {
-    const existing = byDate.get(order.deliveryDateId);
-    if (!existing) {
-      byDate.set(order.deliveryDateId, { ...order, lines: [...order.lines] });
+    const entry = byDate.get(order.deliveryDateId);
+    if (!entry) {
+      const lineIndex = new Map<string, number>();
+      order.lines.forEach((line, position) => {
+        if (!lineIndex.has(line.id)) lineIndex.set(line.id, position);
+      });
+      byDate.set(order.deliveryDateId, {
+        order: { ...order, lines: [...order.lines] },
+        lineIndex,
+      });
       continue;
     }
+    const existing = entry.order;
     for (const line of order.lines) {
-      const index = existing.lines.findIndex((entry) => entry.id === line.id);
-      if (index === -1) {
+      const index = entry.lineIndex.get(line.id);
+      if (index === undefined) {
+        entry.lineIndex.set(line.id, existing.lines.length);
         existing.lines.push(line);
         continue;
       }
@@ -429,7 +458,7 @@ export function mergeDemandByDate(orders: DemandOrder[]): DemandOrder[] {
       };
     }
   }
-  return [...byDate.values()];
+  return [...byDate.values()].map((entry) => entry.order);
 }
 
 /**
@@ -475,12 +504,6 @@ export function demandVisibleOnDate(order: DemandOrder, dateId: string) {
 
 export function demandOrdersForDate(orders: DemandOrder[], dateId: string) {
   return orders.filter((order) => demandVisibleOnDate(order, dateId));
-}
-
-export function countDemandForDate(orders: DemandOrder[], dateId: string) {
-  return demandOrdersForDate(orders, dateId).filter(
-    (order) => order.lines.length > 0,
-  ).length;
 }
 
 /**

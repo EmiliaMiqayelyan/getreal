@@ -13,6 +13,7 @@ import type { ManualLine, ManualOrderDraft } from "@/types/distributorOrder";
 import { cn } from "@/utils/cn";
 import { formatCaseBesideStock } from "@/utils/distributorOrdersPage";
 import { formatClock } from "@/utils/format";
+import { formatUsd } from "@/utils/itemPricing";
 import {
   createManualLines,
   deliveryTimesForDate,
@@ -32,10 +33,7 @@ type CreateManualOrderFlowProps = {
   onCreated: (draft: ManualOrderDraft) => void | Promise<void>;
 };
 
-function money(value: number) {
-  if (Number.isInteger(value)) return `$${value}`;
-  return `$${value.toFixed(2).replace(/\.?0+$/, "")}`;
-}
+const money = formatUsd;
 
 function QtyStepper({
   value,
@@ -50,7 +48,7 @@ function QtyStepper({
         type="button"
         aria-label="Decrease"
         onClick={() => onChange(Math.max(0, value - 1))}
-        className="flex size-8 items-center justify-center rounded-[8px] bg-id-pill text-[#111118] hover:bg-[#E4E6EB]"
+        className="bg-id-pill flex size-8 items-center justify-center rounded-[8px] text-[#111118] hover:bg-[#E4E6EB]"
       >
         <Minus className="size-3.5" strokeWidth={2.5} />
       </button>
@@ -61,7 +59,7 @@ function QtyStepper({
         type="button"
         aria-label="Increase"
         onClick={() => onChange(value + 1)}
-        className="flex size-8 items-center justify-center rounded-[8px] bg-id-pill text-[#111118] hover:bg-[#E4E6EB]"
+        className="bg-id-pill flex size-8 items-center justify-center rounded-[8px] text-[#111118] hover:bg-[#E4E6EB]"
       >
         <Plus className="size-3.5" strokeWidth={2.5} />
       </button>
@@ -83,8 +81,7 @@ export function CreateManualOrderFlow({
   const [saving, setSaving] = useState(false);
 
   const distributorOptions = useMemo(
-    () =>
-      Array.from(new Set(distributors.map((entry) => entry.name))).sort(),
+    () => Array.from(new Set(distributors.map((entry) => entry.name))).sort(),
     [distributors],
   );
 
@@ -165,11 +162,16 @@ export function CreateManualOrderFlow({
 
   async function createOrder() {
     if (saving) return;
-    if (manualDeliveryError({
-      distributor: selectedDistributor,
-      dateYmd: deliveryDate,
-      timeSlot,
-    })) {
+    if (
+      manualDeliveryError({
+        distributor: selectedDistributor,
+        dateYmd: deliveryDate,
+        timeSlot,
+      })
+    ) {
+      // The slot went stale while reviewing (e.g. it is now in the past):
+      // go back to the create step, where the delivery error is shown.
+      setStep("create");
       return;
     }
     setSaving(true);
@@ -301,14 +303,14 @@ export function CreateManualOrderFlow({
                                   <span className="min-w-0 flex-[1.2] truncate text-[13px] font-medium text-[#111118]">
                                     {line.name}
                                   </span>
-                                  <span className="shrink-0 whitespace-nowrap text-[13px] text-[#111118]">
+                                  <span className="shrink-0 text-[13px] whitespace-nowrap text-[#111118]">
                                     In stock: {line.inStock}
                                     {line.sourcePer === "Case"
                                       ? ` · ${formatCaseBesideStock(line.price, line.piecesPerCase, money)}`
                                       : ""}
                                   </span>
                                   {line.sourcePer === "Case" ? null : (
-                                    <span className="w-[96px] shrink-0 whitespace-nowrap text-[13px] text-[#111118]">
+                                    <span className="w-[96px] shrink-0 text-[13px] whitespace-nowrap text-[#111118]">
                                       {money(line.price)}/{line.unit}
                                     </span>
                                   )}

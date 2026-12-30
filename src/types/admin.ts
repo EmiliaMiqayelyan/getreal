@@ -55,6 +55,8 @@ export type AdminProductOrder = {
 
 export type AdminCustomerOrderItem = {
   itemName: string;
+  /** Catalog source / farm name shown under the item. */
+  sourceName: string;
   quantity: number;
   unit: string;
   pricePerUnit: number;
@@ -74,7 +76,14 @@ export type AdminCustomerOrder = {
   items: AdminCustomerOrderItem[];
   packerAssigned?: string;
   coolerIds?: string[];
+  packingNotes?: string;
+  /** Customer's delivery instructions (client note). */
+  customerNotes?: string;
   orderedAt?: string;
+  returnedBottles?: number;
+  bottleCreditApplied?: number;
+  /** Credit earned from bottles returned with this order, in dollars. */
+  bottleCreditEarned?: number;
 };
 
 export type AdminCustomer = {
@@ -85,15 +94,35 @@ export type AdminCustomer = {
   lastName: string;
   email: string;
   phone: string;
+  street?: string;
+  apt?: string;
+  city?: string;
+  state?: string;
   shortLocation: string;
   fullAddress: string;
   orderQuantity: number;
   lastOrderedDate: string;
   lifetimeTotal: number;
+  /** Unused milk-bottle return credit, in dollars. */
+  bottleCredit?: number;
   blocked?: boolean;
   subscribed?: boolean;
   customerTag?: "VIP" | "Special" | "Regular" | "";
   deliveryDay?: string;
+  deliveryDayOverride?: string;
+  secondStreet?: string;
+  secondApt?: string;
+  secondCity?: string;
+  secondState?: string;
+  secondZip?: string;
+  secondDeliveryDay?: string;
+  secondDeliveryDayOverride?: string;
+  /**
+   * Whether the API record carries second-address / delivery-day override
+   * fields. Undefined means unknown (e.g. demo data), treated as supported.
+   */
+  supportsSecondAddress?: boolean;
+  supportsDeliveryDayOverride?: boolean;
   flagged?: boolean;
   zip?: string;
   orders: AdminCustomerOrder[];
@@ -134,9 +163,11 @@ export type RolePermissions = {
   accessInventory: boolean;
   inventoryStockItems: boolean;
   inventoryChangeLocation: boolean;
+  inventoryEditQuantity: boolean;
 
   accessCustomers: boolean;
   customersViewDetails: boolean;
+  customersEdit: boolean;
 
   accessCustomerOrders: boolean;
   customerOrdersViewDetails: boolean;

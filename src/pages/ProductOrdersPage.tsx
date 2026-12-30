@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 
 import { CreateManualOrderFlow } from "@/components/orders/CreateManualOrderFlow";
+import { EditDistributorOrderModal } from "@/components/orders/EditDistributorOrderModal";
 import { DeliveryDateCalendar } from "@/components/orders/DeliveryDateCalendar";
 import { Header } from "@/components/layout/AdminHeader";
 import { UserMenu } from "@/components/layout/UserMenu";
@@ -41,15 +42,15 @@ import { useAppCatalog, useCatalogSlice } from "@/context/AppCatalogContext";
 import { useRolesUsers } from "@/context/RolesUsersContext";
 import { useApiFeedback } from "@/hooks/useApiFeedback";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
-import { useLazyWindow } from "@/hooks/useLazyWindow";
+import { usePagedList } from "@/hooks/usePagedList";
 import { useWeekChipWindow } from "@/hooks/useWeekChipWindow";
-import { InfiniteScrollSentinel } from "@/components/ui/InfiniteScrollSentinel";
+import { PaginationBar } from "@/components/ui/PaginationBar";
 import { inventoryApi, isApiConfigured, ordersApi } from "@/lib/api";
 import { orderRecordId } from "@/lib/api/mappers";
 import type { ApiOrder } from "@/lib/api/types";
 import {
+  canMutatePlacedDistributorOrder,
   loadAllDeliveredDistributorOrders,
-  loadDeliveredDistributorOrders,
   loadDemandForWeek,
   loadDistributorOrderScreen,
   mapApiDistributorDelivered,
@@ -57,6 +58,8 @@ import {
   mergeCreatedDistributorOrder,
 } from "@/lib/distributorOrderApi";
 import {
+  cancelPlacedDistributorOrders,
+  syncEditedDistributorOrder,
   syncManualDistributorOrder,
   syncReviewGroupOrder,
 } from "@/lib/api/orderSync";
@@ -111,12 +114,14 @@ import {
   deliveryWeekId,
   formatExpectedDelivery,
   parseDeliveryDateId,
-  earliestCurrentChipId,
+  earliestCarouselChipId,
   shiftCurrentWeekId,
   toDeliveryDateId,
   upcomingWednesday,
   WEDNESDAY_WEEKDAYS,
 } from "@/utils/deliveryCalendar";
+import { isUuid } from "@/utils/entityIds";
+import { formatUsd } from "@/utils/itemPricing";
 import { toOrderDeliveryDateIso } from "@/utils/manualOrder";
 
 const LINK = "text-[13px] font-medium text-[#3B7DC4] hover:underline";
@@ -126,17 +131,14 @@ const REVIEW_LINE_GRID =
 const ORDER_PREP_COLS =
   "grid-cols-[minmax(0,1.3fr)_minmax(0,1.4fr)_minmax(0,0.8fr)_minmax(0,0.75fr)_minmax(0,0.85fr)_minmax(180px,1.35fr)_120px]";
 const PLACED_ORDER_COLUMNS =
-  "grid grid-cols-[28px_112px_minmax(140px,1.35fr)_minmax(120px,0.95fr)_minmax(210px,1.25fr)_minmax(88px,0.7fr)_minmax(16px,0.4fr)_100px] items-center gap-x-4 px-4";
+  "grid grid-cols-[28px_112px_minmax(140px,1.2fr)_minmax(120px,0.9fr)_minmax(190px,1.15fr)_minmax(88px,0.65fr)_minmax(16px,0.3fr)_minmax(148px,0.9fr)] items-center gap-x-4 px-4";
 const PREVIEW_COLUMNS =
   "grid grid-cols-[minmax(0,1.6fr)_minmax(0,0.9fr)_minmax(180px,1.45fr)_minmax(0,1fr)_minmax(0,1.1fr)] items-center gap-x-4 px-4";
 
 type View = "list" | "orderList" | "review" | "manual";
 type Tab = "Orders" | "Delivered";
 
-function money(value: number) {
-  if (Number.isInteger(value)) return `$${value}`;
-  return `$${value.toFixed(2).replace(/0$/, "").replace(/\.$/, "")}`;
-}
+const money = formatUsd;
 
 function stockWithCase(
   inStock: number | null | undefined,
@@ -157,6 +159,17 @@ function placedOrderDateId(order: PlacedOrder) {
   return deliveryWeekId(
     order.deliveryDateId || deliveryDateIdFromValue(order.deliveryDate),
   );
+}
+
+function membersForPlacedOrder(order: PlacedOrder, source: PlacedOrder[]) {
+  const ids = new Set(
+    (order.memberIds?.length ? order.memberIds : [order.id]).filter(Boolean),
+  );
+  const members = source.filter(
+    (entry) =>
+      ids.has(entry.id) || (entry.recordId ? ids.has(entry.recordId) : false),
+  );
+  return members.length > 0 ? members : [order];
 }
 
 function filterPlacedOrders(
@@ -256,16 +269,18 @@ function ExpandableOrders({
   expandedId,
   onToggle,
   onDownloadInvoice,
+  onEdit,
   loadingId = null,
 }: {
   orders: PlacedOrder[];
   expandedId: string | null;
   onToggle: (id: string) => void;
   onDownloadInvoice: (order: PlacedOrder) => void;
+  onEdit?: (order: PlacedOrder) => void;
   loadingId?: string | null;
 }) {
   return (
-    <ScrollTable minWidth={1120}>
+    <ScrollTable minWidth={onEdit ? 1180 : 1120}>
       <div
         className={cn(
           PLACED_ORDER_COLUMNS,
@@ -325,7 +340,7 @@ function ExpandableOrders({
                 {money(order.totalPrice)}
               </div>
               <div aria-hidden />
-              <div className="text-right">
+              <div className="flex items-center justify-end gap-3">
                 <button
                   type="button"
                   className={LINK}
@@ -334,6 +349,16 @@ function ExpandableOrders({
                 >
                   Download
                 </button>
+                {onEdit && canMutatePlacedDistributorOrder(order) ? (
+                  <button
+                    type="button"
+                    className={LINK}
+                    aria-label={`Edit order for ${order.distributor}`}
+                    onClick={() => onEdit(order)}
+                  >
+                    Edit
+                  </button>
+                ) : null}
               </div>
             </div>
             {open ? (
@@ -346,7 +371,7 @@ function ExpandableOrders({
                   />
                 </div>
               ) : (
-              order.items.map((item, itemIndex) => (
+                order.items.map((item, itemIndex) => (
                   <div
                     key={`${order.id}-${item.sku}-${itemIndex}`}
                     className={cn(
@@ -390,6 +415,7 @@ export default function ProductOrdersPage() {
   const canCreateCustom = sessionPermissions.distributorOrdersCreateCustom;
   const canOrderFromList = sessionPermissions.distributorOrdersFromCustomerList;
   const canSeeDelivered = sessionPermissions.distributorOrdersAccessDelivered;
+  const canMutatePlaced = canCreateCustom || canOrderFromList;
   const { notifyApiError, showError } = useApiFeedback();
   const { distributors, products, items } = useAppCatalog();
   const catalogRef = useRef({ distributors, products, items });
@@ -422,8 +448,6 @@ export default function ProductOrdersPage() {
 
   const [inProgress, setInProgress] = useState<PlacedOrder[]>([]);
   const [deliveredOrders, setDeliveredOrders] = useState<DeliveredOrder[]>([]);
-  const [deliveredPage, setDeliveredPage] = useState(0);
-  const [deliveredHasMore, setDeliveredHasMore] = useState(false);
   const [deliveredLoading, setDeliveredLoading] = useState(false);
   const deliveredGeneration = useRef(0);
   const [demandOrders, setDemandOrders] = useState<DemandOrder[]>([]);
@@ -439,13 +463,33 @@ export default function ProductOrdersPage() {
   const demandDayIdsRef = useRef<string[]>([]);
 
   const [rows, setRows] = useState<WorkingOrderRow[]>([]);
+  // Latest values for async handlers that resume after an await.
+  const rowsRef = useRef(rows);
+  const activeDemandIdRef = useRef(activeDemandId);
+  useEffect(() => {
+    rowsRef.current = rows;
+    activeDemandIdRef.current = activeDemandId;
+  }, [activeDemandId, rows]);
   const [orderedDistributors, setOrderedDistributors] = useState<Set<string>>(
     () => new Set(),
   );
   const [confirmClose, setConfirmClose] = useState(false);
+  const [editingOrder, setEditingOrder] = useState<PlacedOrder | null>(null);
+  const [editItems, setEditItems] = useState<PlacedOrder["items"]>([]);
+  const [editLoading, setEditLoading] = useState(false);
+  const [editSaving, setEditSaving] = useState(false);
   const [toast, setToast] = useState(false);
   const [toastMessage, setToastMessage] = useState(
     "Orders created successfully",
+  );
+  const toastTimerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (toastTimerRef.current != null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    },
+    [],
   );
 
   const deliveryCounts = useMemo(() => {
@@ -490,7 +534,7 @@ export default function ProductOrdersPage() {
         ),
       }))
       .filter((entry) => entry.lines.length > 0);
-  }, [orderDemandCriteria, ordersForDate, productFilter, search]);
+  }, [orderDemandCriteria, ordersForDate]);
 
   const filteredPreview = useMemo(
     () => visibleDemandOrders.flatMap((entry) => entry.lines),
@@ -543,34 +587,6 @@ export default function ProductOrdersPage() {
     return snapshot;
   }
 
-  function loadMoreDelivered() {
-    if (deliveredLoading || !deliveredHasMore || !isApiConfigured()) return;
-    const run = deliveredGeneration.current;
-    const page = deliveredPage + 1;
-    setDeliveredLoading(true);
-    void loadDeliveredDistributorOrders(distributors, page, { items })
-      .then((result) => {
-        if (run !== deliveredGeneration.current) return;
-        setDeliveredOrders((current) => {
-          const seen = new Set(current.map((order) => order.id));
-          return [
-            ...current,
-            ...result.orders.filter((order) => !seen.has(order.id)),
-          ];
-        });
-        setDeliveredPage(page);
-        setDeliveredHasMore(result.hasMore);
-      })
-      .catch((error) => {
-        if (run !== deliveredGeneration.current) return;
-        notifyApiError(error, "Failed to load older delivered orders.");
-        setDeliveredHasMore(false);
-      })
-      .finally(() => {
-        if (run === deliveredGeneration.current) setDeliveredLoading(false);
-      });
-  }
-
   useEffect(() => {
     if (!orderCatalogReady) return;
     let cancelled = false;
@@ -579,8 +595,6 @@ export default function ProductOrdersPage() {
       setDemandOrders([]);
       setInProgress([]);
       setDeliveredOrders([]);
-      setDeliveredPage(0);
-      setDeliveredHasMore(false);
       setDemandReady(true);
       return;
     }
@@ -592,7 +606,8 @@ export default function ProductOrdersPage() {
         if (cancelled || generation !== loadGeneration.current) return;
         demandDayIdsRef.current = snapshot.demandDayIds;
         setDemandOrders(snapshot.demand);
-        setInProgress(snapshot.inProgress);
+        if (snapshot.inProgressError) showError(snapshot.inProgressError);
+        else setInProgress(snapshot.inProgress);
         if (snapshot.demandError) showError(snapshot.demandError);
       })
       .catch((error) => {
@@ -607,22 +622,18 @@ export default function ProductOrdersPage() {
 
     const deliveredRun = ++deliveredGeneration.current;
     setDeliveredLoading(true);
-    void loadDeliveredDistributorOrders(catalogRef.current.distributors, 1, {
-      fresh: true,
-      items: catalogRef.current.items,
-    })
-      .then((result) => {
+    void loadAllDeliveredDistributorOrders(
+      catalogRef.current.distributors,
+      catalogRef.current.items,
+    )
+      .then((orders) => {
         if (cancelled || deliveredRun !== deliveredGeneration.current) return;
-        setDeliveredOrders(result.orders);
-        setDeliveredPage(1);
-        setDeliveredHasMore(result.hasMore);
+        setDeliveredOrders(orders);
       })
       .catch((error) => {
         if (cancelled || deliveredRun !== deliveredGeneration.current) return;
         notifyApiError(error, "Failed to load delivered orders.");
         setDeliveredOrders([]);
-        setDeliveredPage(0);
-        setDeliveredHasMore(false);
       })
       .finally(() => {
         if (deliveredRun === deliveredGeneration.current) {
@@ -681,7 +692,7 @@ export default function ProductOrdersPage() {
     search,
   ]);
 
-  const inProgressWindow = useLazyWindow(
+  const inProgressWindow = usePagedList(
     filteredInProgress,
     `${search}|${distributorFilter}|${productFilter}|${activeDeliveryDateId}`,
   );
@@ -721,7 +732,7 @@ export default function ProductOrdersPage() {
     const filtered = filterDeliveredOrders(merged, deliveredFilterCriteria);
     return sortDeliveredOrders(filtered, deliveredFilterCriteria.sortBy);
   }, [deliveredFilterCriteria, deliveredSource]);
-  const deliveredWindow = useLazyWindow(
+  const deliveredWindow = usePagedList(
     deliveredFlat,
     `${search}|${deliveredZipFilter}|${deliveredDateFilter}|${deliveredStatusFilter}|${deliveredSort}`,
   );
@@ -801,7 +812,13 @@ export default function ProductOrdersPage() {
   function showToast(message = "Orders created successfully") {
     setToastMessage(message);
     setToast(true);
-    window.setTimeout(() => setToast(false), 2800);
+    if (toastTimerRef.current != null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
+      setToast(false);
+    }, 2800);
   }
 
   function rememberLines(next: WorkingOrderRow[]) {
@@ -842,6 +859,10 @@ export default function ProductOrdersPage() {
   function resetToList() {
     setView("list");
     setConfirmClose(false);
+    setEditingOrder(null);
+    setEditItems([]);
+    setEditLoading(false);
+    setEditSaving(false);
     setTab("Orders");
   }
 
@@ -862,14 +883,38 @@ export default function ProductOrdersPage() {
 
     setPlacing("cancel");
     try {
-      for (const id of orderIds) {
-        await ordersApi.updateStatus(id, "cancelled");
+      const results = await Promise.allSettled(
+        orderIds.map((id) => ordersApi.updateStatus(id, "cancelled")),
+      );
+      const failed = results.filter(
+        (result): result is PromiseRejectedResult =>
+          result.status === "rejected",
+      );
+      // Refresh even after a partial failure so the cancelled orders leave the list.
+      try {
+        const snapshot = await fetchDistributorOrders(true);
+        if (snapshot) {
+          setDemandOrders(snapshot.demand);
+          if (snapshot.inProgressError) showError(snapshot.inProgressError);
+          else setInProgress(snapshot.inProgress);
+          if (snapshot.demandError) showError(snapshot.demandError);
+        }
+      } catch (error) {
+        if (failed.length === 0) {
+          notifyApiError(
+            error,
+            "Order was cancelled, but the list failed to refresh.",
+          );
+        }
       }
-      const snapshot = await fetchDistributorOrders(true);
-      if (snapshot) {
-        setDemandOrders(snapshot.demand);
-        setInProgress(snapshot.inProgress);
-        if (snapshot.demandError) showError(snapshot.demandError);
+      if (failed.length > 0) {
+        notifyApiError(
+          failed[0].reason,
+          failed.length === orderIds.length
+            ? "Failed to cancel order."
+            : `Failed to cancel ${failed.length} of ${orderIds.length} orders.`,
+        );
+        return;
       }
       showToast("Order cancelled");
       resetToList();
@@ -878,6 +923,177 @@ export default function ProductOrdersPage() {
     } finally {
       setPlacing(null);
     }
+  }
+
+  async function loadMembersForMutation(order: PlacedOrder) {
+    const members = membersForPlacedOrder(order, inProgress);
+    if (!isApiConfigured()) return members;
+    const loaded = await Promise.all(
+      members.map(async (entry) => {
+        const id = entry.recordId || (isUuid(entry.id) ? entry.id : "");
+        if (!id) return entry;
+        if (
+          entry.items.length > 0 &&
+          entry.items.every((item) => item.productId)
+        ) {
+          return entry;
+        }
+        const detail = await ordersApi.getById(id);
+        const mapped = mapApiDistributorOrder(detail, distributors, 0, items);
+        return {
+          ...entry,
+          ...mapped,
+          id: entry.id,
+          recordId: entry.recordId || mapped.recordId,
+          orderDate: entry.orderDate || mapped.orderDate,
+        };
+      }),
+    );
+    setInProgress((current) =>
+      current.map(
+        (entry) => loaded.find((member) => member.id === entry.id) ?? entry,
+      ),
+    );
+    return loaded;
+  }
+
+  function closeEditOrder() {
+    if (editSaving) return;
+    setEditingOrder(null);
+    setEditItems([]);
+    setEditLoading(false);
+  }
+
+  async function openEditOrder(order: PlacedOrder) {
+    if (!canMutatePlaced || !canMutatePlacedDistributorOrder(order)) return;
+    setEditingOrder(order);
+    setEditItems(order.items);
+    setEditLoading(true);
+    try {
+      const members = await loadMembersForMutation(order);
+      if (members.some((entry) => !canMutatePlacedDistributorOrder(entry))) {
+        showError("This order has already been received and cannot be edited.");
+        closeEditOrder();
+        return;
+      }
+      setEditItems(members.flatMap((entry) => entry.items));
+    } catch (error) {
+      notifyApiError(error, "Failed to load order for editing.");
+      closeEditOrder();
+    } finally {
+      setEditLoading(false);
+    }
+  }
+
+  async function handleEditedOrder(draft: ManualOrderDraft) {
+    if (!editingOrder) return;
+    const members = membersForPlacedOrder(editingOrder, inProgress);
+    const nextDraft: ManualOrderDraft = {
+      ...draft,
+      deliveryDate: editingOrder.deliveryDate,
+      deliveryDateIso: editingOrder.deliveryDateIso || draft.deliveryDateIso,
+    };
+
+    setEditSaving(true);
+    try {
+      if (isApiConfigured()) {
+        const saved = await syncEditedDistributorOrder(
+          members,
+          nextDraft,
+          products,
+          items,
+        );
+        if (!saved) {
+          // A merged row saves several orders one by one. If a later one
+          // failed, earlier ones already changed, so reload what the server has.
+          if (members.length > 1) {
+            void fetchDistributorOrders(true)
+              .then((snapshot) => {
+                if (!snapshot) return;
+                setDemandOrders(snapshot.demand);
+                setInProgress(snapshot.inProgress);
+              })
+              .catch(() => undefined);
+          }
+          return;
+        }
+        try {
+          const snapshot = await fetchDistributorOrders(true);
+          if (snapshot) {
+            setDemandOrders(snapshot.demand);
+            setInProgress(snapshot.inProgress);
+            if (snapshot.demandError) showError(snapshot.demandError);
+          }
+        } catch (error) {
+          notifyApiError(
+            error,
+            "Order was updated, but the list failed to refresh.",
+          );
+        }
+        showToast("Order updated successfully");
+        resetToList();
+        return;
+      }
+
+      const memberIds = new Set(members.map((entry) => entry.id));
+      setInProgress((current) =>
+        current
+          .map((entry) => {
+            if (!memberIds.has(entry.id)) return entry;
+            if (entry.id !== members[0]?.id) {
+              return {
+                ...entry,
+                items: [],
+                totalPrice: 0,
+              };
+            }
+            return {
+              ...entry,
+              items: nextDraft.items.map((item) => ({ ...item })),
+              totalPrice: nextDraft.totalPrice,
+            };
+          })
+          .filter(
+            (entry) => entry.items.length > 0 || !memberIds.has(entry.id),
+          ),
+      );
+      showToast("Order updated successfully");
+      resetToList();
+    } finally {
+      setEditSaving(false);
+    }
+  }
+
+  async function confirmDeleteOrder() {
+    if (!editingOrder) return;
+    const members = membersForPlacedOrder(editingOrder, inProgress);
+    if (isApiConfigured()) {
+      const deleted = await cancelPlacedDistributorOrders(members);
+      if (!deleted) {
+        throw new Error("Failed to delete distributor order.");
+      }
+      try {
+        const snapshot = await fetchDistributorOrders(true);
+        if (snapshot) {
+          setDemandOrders(snapshot.demand);
+          setInProgress(snapshot.inProgress);
+          if (snapshot.demandError) showError(snapshot.demandError);
+        }
+      } catch (error) {
+        notifyApiError(
+          error,
+          "Order was deleted, but the list failed to refresh.",
+        );
+      }
+    } else {
+      const memberIds = new Set(members.map((entry) => entry.id));
+      setInProgress((current) =>
+        current.filter((entry) => !memberIds.has(entry.id)),
+      );
+    }
+    setEditingOrder(null);
+    setEditItems([]);
+    showToast("Order cancelled");
   }
 
   async function handleManualCreated(draft: ManualOrderDraft) {
@@ -901,8 +1117,11 @@ export default function ProductOrdersPage() {
         if (snapshot) {
           setDemandOrders(snapshot.demand);
           if (snapshot.demandError) showError(snapshot.demandError);
+        }
+        if (snapshot && !snapshot.inProgressError) {
           setInProgress(merged.orders);
         } else {
+          if (snapshot?.inProgressError) showError(snapshot.inProgressError);
           setInProgress(
             (current) =>
               mergeCreatedDistributorOrder(
@@ -941,6 +1160,7 @@ export default function ProductOrdersPage() {
   }
 
   async function calculateQty(category: string) {
+    const demandId = activeDemandId;
     let onHand: ((row: WorkingOrderRow) => number | null) | undefined;
     if (isApiConfigured()) {
       try {
@@ -952,8 +1172,12 @@ export default function ProductOrdersPage() {
           "Failed to load inventory. QTY uses the stock already shown.",
         );
       }
+      // Another order was opened while inventory loaded: drop this result.
+      if (activeDemandIdRef.current !== demandId) return;
     }
-    rememberLines(applyCalculatedQuantitiesForCategory(rows, category, onHand));
+    rememberLines(
+      applyCalculatedQuantitiesForCategory(rowsRef.current, category, onHand),
+    );
   }
 
   function setQty(id: string, quantity: number) {
@@ -996,7 +1220,10 @@ export default function ProductOrdersPage() {
         sentGroup.orderId = orderRecordId(created);
         const createdId = orderRecordId(created) || created.id;
         const snapshot = await fetchDistributorOrders(true);
-        if (snapshot) {
+        if (snapshot?.inProgressError) {
+          showError(snapshot.inProgressError);
+        }
+        if (snapshot && !snapshot.inProgressError) {
           const merged = mergeCreatedDistributorOrder(
             snapshot.inProgress,
             created,
@@ -1016,19 +1243,6 @@ export default function ProductOrdersPage() {
               },
             ),
           );
-          if (snapshot.demandError) {
-            showError(snapshot.demandError);
-          } else {
-            setDemandOrders((current) =>
-              applyAggregateDemandSnapshot(
-                current,
-                snapshot.demand,
-                activeDemandId,
-                { key, group: sentGroup },
-              ),
-            );
-            listRefreshed = true;
-          }
         } else {
           setInProgress((current) =>
             alignCreatedPlacedOrders(
@@ -1048,6 +1262,21 @@ export default function ProductOrdersPage() {
               },
             ),
           );
+        }
+        if (snapshot) {
+          if (snapshot.demandError) {
+            showError(snapshot.demandError);
+          } else {
+            setDemandOrders((current) =>
+              applyAggregateDemandSnapshot(
+                current,
+                snapshot.demand,
+                activeDemandId,
+                { key, group: sentGroup },
+              ),
+            );
+            listRefreshed = true;
+          }
         }
       } catch (error) {
         notifyApiError(
@@ -1099,43 +1328,119 @@ export default function ProductOrdersPage() {
       setPlacing("all");
       const deliveryDate = toOrderDeliveryDateIso(activeDeliveryDateId);
       const createdOrders: ApiOrder[] = [];
-      try {
-        for (const group of remaining) {
-          const created = await syncReviewGroupOrder(
-            group,
-            distributors,
-            products,
-            items,
-            deliveryDate,
-          );
-          if (!created) return;
-          createdOrders.push(created);
-          const key = reviewGroupKey(group);
-          setOrderedDistributors((prev) => new Set(prev).add(key));
-        }
+      const sentNow: ReviewGroup[] = [];
+      // Folds every created order into an In Progress list with one batch label.
+      const mergeCreated = (base: PlacedOrder[]) => {
         const createdIds = createdOrders
           .map((order) => orderRecordId(order) || order.id)
           .filter((id): id is string => Boolean(id));
-        const snapshot = await fetchDistributorOrders(true);
-        let progress = snapshot?.inProgress ?? [];
+        let next = base;
         let placed: PlacedOrder | null = null;
         for (const created of createdOrders) {
           const merged = mergeCreatedDistributorOrder(
-            progress,
+            next,
             created,
             distributors,
             items,
             deliveryDate,
             batchOrderDate,
           );
-          progress = merged.orders;
+          next = merged.orders;
           placed = merged.placed;
         }
-        progress = alignCreatedPlacedOrders(progress, createdIds, {
+        next = alignCreatedPlacedOrders(next, createdIds, {
           orderDate: batchOrderDate,
           deliveryDateId: activeDeliveryDateId,
           deliveryDate: expectedDeliveryLabel,
         });
+        return { orders: next, placed };
+      };
+      try {
+        let stopped = false;
+        for (const group of remaining) {
+          let created: ApiOrder | null = null;
+          try {
+            created = await syncReviewGroupOrder(
+              group,
+              distributors,
+              products,
+              items,
+              deliveryDate,
+            );
+          } catch (error) {
+            notifyApiError(error, "Failed to place distributor orders.");
+          }
+          if (!created) {
+            stopped = true;
+            break;
+          }
+          createdOrders.push(created);
+          sentNow.push({ ...group, orderId: orderRecordId(created) });
+          const key = reviewGroupKey(group);
+          setOrderedDistributors((prev) => new Set(prev).add(key));
+        }
+
+        if (stopped) {
+          // Partial send: keep what was created on the open order (so a retry
+          // does not send it twice) and refresh the lists.
+          if (sentNow.length === 0) return;
+          const sentKeys = new Set(
+            sentNow.map((group) => reviewGroupKey(group)),
+          );
+          const recordSent = (current: DemandOrder[]) =>
+            current.map((order) =>
+              order.id !== parent.id
+                ? order
+                : {
+                    ...order,
+                    phase: "partial" as const,
+                    sentDistributors: [
+                      ...new Set([...order.sentDistributors, ...sentKeys]),
+                    ],
+                    sentGroups: [
+                      ...order.sentGroups.filter(
+                        (entry) => !sentKeys.has(reviewGroupKey(entry)),
+                      ),
+                      ...sentNow,
+                    ],
+                  },
+            );
+          setDemandOrders(recordSent);
+          try {
+            const snapshot = await fetchDistributorOrders(true);
+            if (snapshot?.inProgressError) {
+              showError(snapshot.inProgressError);
+            }
+            if (snapshot && !snapshot.inProgressError) {
+              setInProgress(mergeCreated(snapshot.inProgress).orders);
+            } else {
+              setInProgress((current) => mergeCreated(current).orders);
+            }
+            if (snapshot) {
+              if (snapshot.demandError) {
+                showError(snapshot.demandError);
+              } else {
+                setDemandOrders((current) =>
+                  applyAggregateDemandSnapshot(
+                    current,
+                    snapshot.demand,
+                    parent.id,
+                  ),
+                );
+              }
+            }
+          } catch (error) {
+            setInProgress((current) => mergeCreated(current).orders);
+            notifyApiError(
+              error,
+              "Some orders were sent, but the list failed to refresh.",
+            );
+          }
+          return;
+        }
+
+        const snapshot = await fetchDistributorOrders(true);
+        let placed = mergeCreated(snapshot?.inProgress ?? []).placed;
         if (placed) {
           placed = {
             ...placed,
@@ -1153,26 +1458,12 @@ export default function ProductOrdersPage() {
           } else {
             setDemandOrders(snapshot.demand);
           }
-          setInProgress(progress);
+        }
+        if (snapshot && !snapshot.inProgressError) {
+          setInProgress(mergeCreated(snapshot.inProgress).orders);
         } else {
-          setInProgress((current) => {
-            let next = current;
-            for (const created of createdOrders) {
-              next = mergeCreatedDistributorOrder(
-                next,
-                created,
-                distributors,
-                items,
-                deliveryDate,
-                batchOrderDate,
-              ).orders;
-            }
-            return alignCreatedPlacedOrders(next, createdIds, {
-              orderDate: batchOrderDate,
-              deliveryDateId: activeDeliveryDateId,
-              deliveryDate: expectedDeliveryLabel,
-            });
-          });
+          if (snapshot?.inProgressError) showError(snapshot.inProgressError);
+          setInProgress((current) => mergeCreated(current).orders);
         }
         if (placed) showPlacedOrder(placed);
         showToast("Orders created successfully");
@@ -1453,26 +1744,7 @@ export default function ProductOrdersPage() {
                     recordCount={exportCount}
                     filtersActive={exportFiltersActive}
                     onExport={async (request: ExportRequest) => {
-                      let all = deliveredSource;
-                      if (
-                        request.scope === "all" &&
-                        deliveredHasMore &&
-                        isApiConfigured()
-                      ) {
-                        try {
-                          all =
-                            await loadAllDeliveredDistributorOrders(
-                              distributors,
-                              items,
-                            );
-                        } catch (error) {
-                          notifyApiError(
-                            error,
-                            "Failed to load delivered orders for export.",
-                          );
-                          return;
-                        }
-                      }
+                      const all = deliveredSource;
                       const groups =
                         request.scope === "all"
                           ? groupDeliveredOrders(
@@ -1536,7 +1808,7 @@ export default function ProductOrdersPage() {
                     aria-label="Previous dates"
                     disabled={
                       activeDeliveryDateId <=
-                      earliestCurrentChipId(activeDeliveryDateId)
+                      earliestCarouselChipId(activeDeliveryDateId)
                     }
                     onClick={() => shiftDeliveryDate(-1)}
                   >
@@ -1557,7 +1829,7 @@ export default function ProductOrdersPage() {
                   </DateNavButton>
                   {calendarOpen ? (
                     <DeliveryDateCalendar
-                      disablePast
+                      minDateId={earliestCarouselChipId(activeDeliveryDateId)}
                       dateCounts={deliveryCounts}
                       deliveryWeekdays={WEDNESDAY_WEEKDAYS}
                       selectedDateId={activeDeliveryDateId}
@@ -1584,6 +1856,7 @@ export default function ProductOrdersPage() {
                         loadingId={detailLoadingId}
                         onToggle={(id) => togglePlacedOrder(id)}
                         onDownloadInvoice={downloadInvoice}
+                        onEdit={canMutatePlaced ? openEditOrder : undefined}
                       />
                     </section>
                   ) : null}
@@ -1691,23 +1964,28 @@ export default function ProductOrdersPage() {
               )}
             </div>
           )}
-          <InfiniteScrollSentinel
-            hasMore={
-              tab === "Orders"
-                ? inProgressWindow.hasMore
-                : deliveredWindow.hasMore || deliveredHasMore
+          <PaginationBar
+            page={
+              tab === "Orders" ? inProgressWindow.page : deliveredWindow.page
             }
-            loading={tab !== "Orders" && deliveredLoading}
-            loadedCount={
-              tab === "Orders"
-                ? inProgressWindow.loadedCount
-                : deliveredWindow.loadedCount + deliveredOrders.length
+            total={
+              tab === "Orders" ? inProgressWindow.total : deliveredWindow.total
             }
-            onLoadMore={() => {
-              if (tab === "Orders") inProgressWindow.loadMore();
-              else if (deliveredWindow.hasMore) deliveredWindow.loadMore();
-              else loadMoreDelivered();
+            pageSize={
+              tab === "Orders"
+                ? inProgressWindow.pageSize
+                : deliveredWindow.pageSize
+            }
+            onPageChange={
+              tab === "Orders"
+                ? inProgressWindow.setPage
+                : deliveredWindow.setPage
+            }
+            onPageSizeChange={(nextSize) => {
+              inProgressWindow.setPageSize(nextSize);
+              deliveredWindow.setPageSize(nextSize);
             }}
+            disabled={tab !== "Orders" && deliveredLoading}
           />
         </div>
 
@@ -1721,6 +1999,25 @@ export default function ProductOrdersPage() {
             </div>
           </ToastLayer>
         ) : null}
+
+        <EditDistributorOrderModal
+          open={Boolean(editingOrder)}
+          loading={editLoading}
+          saving={editSaving}
+          draft={
+            editingOrder
+              ? {
+                  distributor: editingOrder.distributor,
+                  deliveryDateId: editingOrder.deliveryDateId,
+                  deliveryDateIso: editingOrder.deliveryDateIso,
+                  items: editItems,
+                }
+              : null
+          }
+          onClose={closeEditOrder}
+          onSave={handleEditedOrder}
+          onCancelOrder={confirmDeleteOrder}
+        />
       </div>
     );
   }
@@ -1853,7 +2150,7 @@ export default function ProductOrdersPage() {
                         <span className="text-[13px] text-[#111118]">
                           {row.custOrderTotal}
                         </span>
-                        <span className="whitespace-nowrap text-[13px] text-[#111118]">
+                        <span className="text-[13px] whitespace-nowrap text-[#111118]">
                           {stockWithCase(
                             row.inStock,
                             option?.sourcePer === "Case"

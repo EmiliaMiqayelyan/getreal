@@ -74,22 +74,21 @@ export function Button({
           "h-[30px] gap-[5.63px] rounded-[9.38px] px-[15px]",
         /* Black / dark buttons — Figma Save / Create / Add to List */
         isDark &&
-          "h-[33.75px] gap-[5.63px] rounded-[9.38px] bg-dark px-[18.75px] text-white hover:bg-dark-hover",
-        variant === "primary" &&
-          "bg-primary text-white hover:bg-primary-hover",
+          "bg-dark hover:bg-dark-hover h-[33.75px] gap-[5.63px] rounded-[9.38px] px-[18.75px] text-white",
+        variant === "primary" && "bg-primary hover:bg-primary-hover text-white",
         variant === "secondary" &&
-          "border border-border-strong bg-surface text-foreground hover:bg-surface-hover",
+          "border-border-strong bg-surface text-foreground hover:bg-surface-hover border",
         variant === "outline" &&
-          "border border-border-strong bg-white text-foreground hover:bg-surface-hover",
+          "border-border-strong text-foreground hover:bg-surface-hover border bg-white",
         variant === "ghost" &&
-          "bg-transparent text-muted hover:text-foreground",
+          "text-muted hover:text-foreground bg-transparent",
         isDanger &&
           "h-10 gap-2 rounded-[10px] bg-[#FF2D2D] px-5 text-[14px] text-white hover:bg-[#E01818]",
         variant === "dangerGhost" &&
-          "bg-transparent text-danger hover:text-[#c94444]",
-        variant === "link" && "bg-transparent text-link hover:underline",
+          "text-danger bg-transparent hover:text-[#c94444]",
+        variant === "link" && "text-link bg-transparent hover:underline",
         variant === "icon" &&
-          "border border-border bg-white text-muted hover:bg-surface-hover hover:text-foreground",
+          "border-border text-muted hover:bg-surface-hover hover:text-foreground border bg-white",
         className,
         /* Force consistent label size — wins over call-site text-* overrides */
         !isDanger && "!text-[12px]",

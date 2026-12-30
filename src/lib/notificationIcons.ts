@@ -20,7 +20,9 @@ function labelFromFilename(filename: string): string {
   return stem.replace(/(^|\s)\S/g, (chunk) => chunk.toUpperCase());
 }
 
-export const NOTIFICATION_ICONS: NotificationIcon[] = Object.entries(iconModules)
+export const NOTIFICATION_ICONS: NotificationIcon[] = Object.entries(
+  iconModules,
+)
   .map(([path, src]) => {
     const filename = path.split("/").pop() ?? path;
     return {
@@ -39,7 +41,8 @@ export function findNotificationIcon(
   const file = decodeURIComponent(trimmed.split("/").pop() ?? trimmed);
   const id = iconId(file);
   return NOTIFICATION_ICONS.find(
-    (icon) => icon.id === trimmed || icon.id === id || icon.id === iconId(trimmed),
+    (icon) =>
+      icon.id === trimmed || icon.id === id || icon.id === iconId(trimmed),
   );
 }
 

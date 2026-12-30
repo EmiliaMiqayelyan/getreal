@@ -1,6 +1,12 @@
+import { DEFAULT_PAGE_LIMIT } from "@/constants/pagination";
+
 import { apiRequest } from "./client";
 import type { ApiProduct } from "./types";
-import { normalizeNamedList, pickNamedEntity } from "./normalize";
+import {
+  normalizeNamedList,
+  normalizePaginatedList,
+  pickNamedEntity,
+} from "./normalize";
 
 export type CreateProductPayload = {
   itemId: string;
@@ -10,6 +16,8 @@ export type CreateProductPayload = {
   marginSugPrice?: number;
   finalMargin?: string;
   isLive?: boolean;
+  limitOrderQuantityToAvailableInventory?: boolean;
+  limitOrderQuantityToInventory?: boolean;
   position?: number;
 };
 
@@ -34,13 +42,39 @@ export const productsApi = {
     if (params.distributorId) search.set("distributorId", params.distributorId);
     if (params.sourceId) search.set("sourceId", params.sourceId);
     const qs = search.toString();
-    return apiRequest<unknown>(`/products${qs ? `?${qs}` : ""}`).then((payload) =>
-      normalizeNamedList<ApiProduct>(payload, [
-        "products",
-        "items",
-        "data",
-        "results",
-      ]),
+    return apiRequest<unknown>(`/products${qs ? `?${qs}` : ""}`).then(
+      (payload) =>
+        normalizeNamedList<ApiProduct>(payload, [
+          "products",
+          "items",
+          "data",
+          "results",
+        ]),
+    );
+  },
+
+  listPage(
+    params: ProductsListParams & { page?: number; limit?: number } = {},
+  ) {
+    const page = params.page ?? 1;
+    const limit = params.limit ?? DEFAULT_PAGE_LIMIT;
+    const search = new URLSearchParams();
+    search.set("page", String(page));
+    search.set("limit", String(limit));
+    if (params.category) search.set("category", params.category);
+    if (params.type) search.set("type", params.type);
+    if (params.search) search.set("search", params.search);
+    if (params.isLive != null) search.set("isLive", String(params.isLive));
+    if (params.distributorId) search.set("distributorId", params.distributorId);
+    if (params.sourceId) search.set("sourceId", params.sourceId);
+    return apiRequest<unknown>(`/products?${search.toString()}`, {
+      preserveEnvelope: true,
+    }).then((payload) =>
+      normalizePaginatedList<ApiProduct>(
+        payload,
+        ["products", "items", "data", "results"],
+        { page, limit },
+      ),
     );
   },
 
@@ -49,6 +83,14 @@ export const productsApi = {
       method: "POST",
       body: JSON.stringify(body),
     }).then(
+      (payload) =>
+        pickNamedEntity<ApiProduct>(payload, "product") ??
+        (payload as ApiProduct),
+    );
+  },
+
+  get(id: string) {
+    return apiRequest<unknown>(`/products/${id}`).then(
       (payload) =>
         pickNamedEntity<ApiProduct>(payload, "product") ??
         (payload as ApiProduct),

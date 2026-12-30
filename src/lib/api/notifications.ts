@@ -1,14 +1,16 @@
+import { DEFAULT_PAGE_LIMIT } from "@/constants/pagination";
+
 import { apiRequest } from "./client";
 import type { ApiNotificationRule } from "./types";
-import { normalizeNamedList, pickNamedEntity } from "./normalize";
+import {
+  normalizeNamedList,
+  normalizePaginatedList,
+  pickNamedEntity,
+} from "./normalize";
 import type { NotificationCategory } from "@/types/notification";
 
 export type NotificationScheduleUnit =
-  | "seconds"
-  | "minutes"
-  | "hours"
-  | "days"
-  | "weeks";
+  "seconds" | "minutes" | "hours" | "days" | "weeks";
 
 export type NotificationRulePayload = {
   title: string;
@@ -18,8 +20,18 @@ export type NotificationRulePayload = {
   scheduleDelay: number;
   scheduleUnit: NotificationScheduleUnit;
   iconUrl?: string | null;
+  appDialogVisible?: boolean;
+  appDialogHeadline?: string | null;
+  appDialogBody?: string | null;
+  appDialogCoverUrl?: string | null;
+  /** Target zip code; null sends to every zip code. Not accepted by the API yet. */
+  zipCode?: string | null;
   action?: string;
   httpMethod?: string;
+  /** Keeps trigger rules from being rewritten as one-time schedules on update. */
+  isRepeatable?: boolean;
+  mode?:
+    "repeatable" | "trigger" | "weekly" | "one_time" | "scheduled" | "datetime";
 };
 
 /** POST /notification-rules/one-time — date + time are America/New_York. */
@@ -30,6 +42,12 @@ export type OneTimeNotificationPayload = {
   time: string;
   iconUrl?: string | null;
   category?: NotificationCategory | null;
+  appDialogVisible?: boolean;
+  appDialogHeadline?: string | null;
+  appDialogBody?: string | null;
+  appDialogCoverUrl?: string | null;
+  /** Target zip code; null sends to every zip code. Not accepted by the API yet. */
+  zipCode?: string | null;
 };
 
 /** Weekly recurring schedule — weekday 0=Sunday … 6=Saturday, time in America/New_York. */
@@ -40,6 +58,12 @@ export type RecurringNotificationPayload = {
   time: string;
   iconUrl?: string | null;
   category?: NotificationCategory | null;
+  appDialogVisible?: boolean;
+  appDialogHeadline?: string | null;
+  appDialogBody?: string | null;
+  appDialogCoverUrl?: string | null;
+  /** Target zip code; null sends to every zip code. Not accepted by the API yet. */
+  zipCode?: string | null;
   mode: "weekly";
   isRepeatable: true;
 };
@@ -52,8 +76,15 @@ export type UpdateNotificationRulePayload = Partial<NotificationRulePayload> & {
   weekday?: number | null;
   scheduledFor?: string | null;
   isRepeatable?: boolean;
-  mode?: "repeatable" | "trigger" | "weekly" | "one_time" | "scheduled" | "datetime";
+  mode?:
+    "repeatable" | "trigger" | "weekly" | "one_time" | "scheduled" | "datetime";
   category?: NotificationCategory | null;
+  appDialogVisible?: boolean;
+  appDialogHeadline?: string | null;
+  appDialogBody?: string | null;
+  appDialogCoverUrl?: string | null;
+  /** Target zip code; null sends to every zip code. Not accepted by the API yet. */
+  zipCode?: string | null;
 };
 
 export type ApiNotificationTrigger = {
@@ -143,6 +174,7 @@ function pickRule(payload: unknown): ApiNotificationRule {
 
 export const notificationRulesApi = {
   list(_options?: { fresh?: boolean }) {
+    void _options;
     return apiRequest<unknown>("/notification-rules").then((payload) =>
       normalizeNamedList<ApiNotificationRule>(payload, [
         "notificationRules",
@@ -151,6 +183,35 @@ export const notificationRulesApi = {
         "data",
         "results",
       ]),
+    );
+  },
+
+  listPage(
+    params: {
+      page?: number;
+      limit?: number;
+      search?: string;
+      trigger?: string;
+      fresh?: boolean;
+      signal?: AbortSignal;
+    } = {},
+  ) {
+    const page = params.page ?? 1;
+    const limit = params.limit ?? DEFAULT_PAGE_LIMIT;
+    const search = new URLSearchParams();
+    search.set("page", String(page));
+    search.set("limit", String(limit));
+    if (params.search) search.set("search", params.search);
+    if (params.trigger) search.set("trigger", params.trigger);
+    return apiRequest<unknown>(`/notification-rules?${search.toString()}`, {
+      signal: params.signal,
+      preserveEnvelope: true,
+    }).then((payload) =>
+      normalizePaginatedList<ApiNotificationRule>(
+        payload,
+        ["notificationRules", "rules", "items", "data", "results"],
+        { page, limit },
+      ),
     );
   },
 

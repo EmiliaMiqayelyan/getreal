@@ -7,8 +7,7 @@ const outDir = join(dirname(fileURLToPath(import.meta.url)), "..", ".verify");
 mkdirSync(outDir, { recursive: true });
 
 const browser = await puppeteer.launch({
-  executablePath:
-    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  executablePath: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
   headless: true,
   args: ["--window-size=1440,900"],
 });

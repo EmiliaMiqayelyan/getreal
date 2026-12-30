@@ -28,11 +28,7 @@ export function getItemUnitLabel(
 
 /** Unit of Sales: merchandise weight, then piece/case buying label. */
 export function getItemSaleUnit(item: Item) {
-  return (
-    item.merchandiseWeight.trim() ||
-    getItemUnitLabel(item) ||
-    "—"
-  );
+  return item.merchandiseWeight.trim() || getItemUnitLabel(item) || "—";
 }
 
 export function getItemPrimaryPhoto(item: { photos: ItemPhoto[] }) {

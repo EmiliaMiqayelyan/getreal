@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CloudUpload, Image as ImageIcon, X } from "lucide-react";
 
 import { ManageSubcategoriesModal } from "@/components/items/ManageSubcategoriesModal";
+import { LimitOrderQuantityCheckbox } from "@/components/products/LimitOrderQuantityCheckbox";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { INVALID_FIELD_BORDER } from "@/components/ui/FormField";
@@ -68,10 +69,20 @@ type AddItemModalProps = {
   /** Show the save button. */
   canSave?: boolean;
   item?: Item | null;
+  /** Linked Products for Sale setting. Hidden while creating a new item. */
+  limitOrderQuantityToInventory?: boolean;
+  canToggleInventoryLimit?: boolean;
+  inventoryLimitHint?: string;
+  onToggleInventoryLimit?: (enabled: boolean) => void;
 };
 
 function uid() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function revokeAllBlobUrls(urls: Set<string>) {
+  for (const url of urls) URL.revokeObjectURL(url);
+  urls.clear();
 }
 
 function FieldError({ message }: { message?: string }) {
@@ -88,6 +99,10 @@ export function AddItemModal({
   canEditPricing = true,
   canSave = true,
   item = null,
+  limitOrderQuantityToInventory = false,
+  canToggleInventoryLimit = false,
+  inventoryLimitHint,
+  onToggleInventoryLimit,
 }: AddItemModalProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const isEdit = Boolean(item);
@@ -129,6 +144,8 @@ export function AddItemModal({
   const [deleting, setDeleting] = useState(false);
   const [manageSubcategoriesOpen, setManageSubcategoriesOpen] = useState(false);
   const formDirtyRef = useRef(false);
+  /** blob: preview URLs created here and not yet handed to onSave. */
+  const ownedBlobUrlsRef = useRef(new Set<string>());
 
   const distributorOptions = useMemo(
     () => distributors.map((entry) => entry.name).sort(),
@@ -260,6 +277,18 @@ export function AddItemModal({
     setManageSubcategoriesOpen(false);
   }, [item, open]);
 
+  useEffect(() => {
+    if (!open) return;
+    // Revoke unsaved previews when the modal closes or unmounts.
+    const owned = ownedBlobUrlsRef.current;
+    return () => revokeAllBlobUrls(owned);
+  }, [open]);
+
+  function revokeOwnedBlobUrl(url: string) {
+    if (!ownedBlobUrlsRef.current.delete(url)) return;
+    URL.revokeObjectURL(url);
+  }
+
   if (!open) return null;
 
   function handleClose() {
@@ -333,6 +362,8 @@ export function AddItemModal({
 
     savingRef.current = true;
     setSaving(true);
+    // Saved previews may still be shown by the parent; stop owning them.
+    for (const photo of photos) ownedBlobUrlsRef.current.delete(photo.url);
     try {
       await onSave({
         id: item?.id ?? "IT-TEMP",
@@ -621,6 +652,25 @@ export function AddItemModal({
                 <FieldError message={errors.description} />
               </div>
 
+              {isEdit ? (
+                <div className="rounded-[10px] border border-[#00000014] px-3.5 py-3">
+                  <LimitOrderQuantityCheckbox
+                    id={`limit-qty-item-${item?.id ?? "edit"}`}
+                    checked={limitOrderQuantityToInventory}
+                    disabled={
+                      !canToggleInventoryLimit || !onToggleInventoryLimit
+                    }
+                    onCheckedChange={(enabled) =>
+                      onToggleInventoryLimit?.(enabled)
+                    }
+                  />
+                  <p className="mt-2 text-[12px] leading-relaxed text-[#6B6B6B]">
+                    {inventoryLimitHint ??
+                      "When this is on, customers cannot order more units than are currently available in inventory."}
+                  </p>
+                </div>
+              ) : null}
+
               <div data-field="photos">
                 <div className="mb-3 flex items-center justify-between gap-3">
                   <h4 className="text-[11px] font-semibold tracking-[0.06em] text-[#6B7180] uppercase">
@@ -649,12 +699,14 @@ export function AddItemModal({
                     onChange={(event) => {
                       const file = event.target.files?.[0];
                       if (!file || photos.length >= ITEM_PHOTO_MAX) return;
+                      const previewUrl = URL.createObjectURL(file);
+                      ownedBlobUrlsRef.current.add(previewUrl);
                       setPhotos((current) =>
                         selectPrimaryPhoto([
                           ...current,
                           {
                             id: uid(),
-                            url: URL.createObjectURL(file),
+                            url: previewUrl,
                             name: file.name,
                             file,
                             isPrimary: current.length === 0,
@@ -722,15 +774,16 @@ export function AddItemModal({
                             )}
                             <button
                               type="button"
-                              onClick={() =>
+                              onClick={() => {
+                                revokeOwnedBlobUrl(photo.url);
                                 setPhotos((current) =>
                                   selectPrimaryPhoto(
                                     current.filter(
                                       (entry) => entry.id !== photo.id,
                                     ),
                                   ),
-                                )
-                              }
+                                );
+                              }}
                               className="cursor-pointer text-[12px] font-medium text-[#E25B5B] hover:underline"
                             >
                               Delete

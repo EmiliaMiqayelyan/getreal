@@ -1,12 +1,11 @@
-import type { ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 
 import { CloseIcon } from "@/components/icons";
 import { MODAL_TITLE } from "@/constants/table";
 import { useScrollLock } from "@/hooks/useScrollLock";
 import { cn } from "@/utils/cn";
-import { useEffect } from "react";
 
-export type ModalSize = "sm" | "md" | "lg";
+export type ModalSize = "sm" | "md" | "lg" | "xl";
 
 type ModalProps = {
   open: boolean;
@@ -24,7 +23,11 @@ const SIZE_CLASS: Record<ModalSize, string> = {
   sm: "max-w-[420px]",
   md: "max-w-[540px]",
   lg: "max-w-[720px]",
+  xl: "max-w-[860px]",
 };
+
+/** Open modals, oldest first. Escape closes only the last one. */
+const openModalStack: symbol[] = [];
 
 export function Modal({
   open,
@@ -37,17 +40,29 @@ export function Modal({
   zIndexClass = "z-50",
 }: ModalProps) {
   useScrollLock(open);
+  const titleId = useId();
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
 
+    const token = Symbol("modal");
+    openModalStack.push(token);
+
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") onClose();
+      if (event.key !== "Escape") return;
+      if (openModalStack[openModalStack.length - 1] !== token) return;
+      onCloseRef.current();
     }
 
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      const index = openModalStack.indexOf(token);
+      if (index >= 0) openModalStack.splice(index, 1);
+    };
+  }, [open]);
 
   if (!open) return null;
 
@@ -68,22 +83,22 @@ export function Modal({
       <div
         role="dialog"
         aria-modal="true"
-        aria-labelledby="modal-title"
+        aria-labelledby={titleId}
         className={cn(
           "bg-surface relative z-10 flex max-h-[calc(100dvh-3rem)] w-full flex-col overflow-hidden overscroll-contain rounded-2xl shadow-xl",
           SIZE_CLASS[size],
           className,
         )}
       >
-        <div className="flex items-center justify-between border-b border-border px-6 py-4">
-          <h2 id="modal-title" className={MODAL_TITLE}>
+        <div className="border-border flex items-center justify-between border-b px-6 py-4">
+          <h2 id={titleId} className={MODAL_TITLE}>
             {title}
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="rounded-md p-1 text-muted-strong transition-colors hover:bg-surface-hover hover:text-foreground"
+            className="text-muted-strong hover:bg-surface-hover hover:text-foreground rounded-md p-1 transition-colors"
           >
             <CloseIcon />
           </button>
@@ -97,7 +112,7 @@ export function Modal({
         </div>
 
         {footer ? (
-          <div className="flex items-center justify-end gap-2 border-t border-border px-6 py-4">
+          <div className="border-border flex items-center justify-end gap-2 border-t px-6 py-4">
             {footer}
           </div>
         ) : null}

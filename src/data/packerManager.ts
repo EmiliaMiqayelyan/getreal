@@ -84,6 +84,8 @@ export function workloadForPacker(
   packer: EligiblePacker,
   orders: { packerId?: string }[],
 ) {
-  const assigned = orders.filter((order) => order.packerId === packer.id).length;
+  const assigned = orders.filter(
+    (order) => order.packerId === packer.id,
+  ).length;
   return packer.outsideOrderCount + assigned;
 }

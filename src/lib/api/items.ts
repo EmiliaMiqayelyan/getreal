@@ -1,6 +1,12 @@
+import { DEFAULT_PAGE_LIMIT } from "@/constants/pagination";
+
 import { apiRequest } from "./client";
 import type { ApiItem, ApiItemPhoto } from "./types";
-import { normalizeNamedList, pickNamedEntity } from "./normalize";
+import {
+  normalizeNamedList,
+  normalizePaginatedList,
+  pickNamedEntity,
+} from "./normalize";
 
 export type CreateItemPayload = {
   name: string;
@@ -42,10 +48,45 @@ export type UpdateItemPayload = Partial<
 
 const inflightCreates = new Map<string, Promise<ApiItem>>();
 
+export type ItemsListParams = {
+  page?: number;
+  limit?: number;
+  search?: string;
+  category?: string;
+  categoryId?: string;
+  subcategoryId?: string;
+  distributorId?: string;
+  sourceId?: string;
+  signal?: AbortSignal;
+};
+
 export const itemsApi = {
   list(_options?: { fresh?: boolean }) {
     return apiRequest<unknown>("/items").then((payload) =>
       normalizeNamedList<ApiItem>(payload, ["items", "data", "results"]),
+    );
+  },
+
+  listPage(params: ItemsListParams = {}) {
+    const page = params.page ?? 1;
+    const limit = params.limit ?? DEFAULT_PAGE_LIMIT;
+    const search = new URLSearchParams();
+    search.set("page", String(page));
+    search.set("limit", String(limit));
+    if (params.search) search.set("search", params.search);
+    if (params.category) search.set("category", params.category);
+    if (params.categoryId) search.set("categoryId", params.categoryId);
+    if (params.subcategoryId) search.set("subcategoryId", params.subcategoryId);
+    if (params.distributorId) search.set("distributorId", params.distributorId);
+    if (params.sourceId) search.set("sourceId", params.sourceId);
+    return apiRequest<unknown>(`/items?${search.toString()}`, {
+      signal: params.signal,
+      preserveEnvelope: true,
+    }).then((payload) =>
+      normalizePaginatedList<ApiItem>(payload, ["items", "data", "results"], {
+        page,
+        limit,
+      }),
     );
   },
 

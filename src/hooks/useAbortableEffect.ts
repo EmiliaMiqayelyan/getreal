@@ -17,10 +17,7 @@ export function useAbortableEffect(
     void Promise.resolve(effectRef.current(controller.signal)).catch(
       (error: unknown) => {
         if (controller.signal.aborted) return;
-        if (
-          error instanceof DOMException &&
-          error.name === "AbortError"
-        ) {
+        if (error instanceof DOMException && error.name === "AbortError") {
           return;
         }
         // Surface unexpected errors in development.

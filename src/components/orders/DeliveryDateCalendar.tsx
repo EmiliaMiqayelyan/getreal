@@ -7,6 +7,7 @@ import {
   getMonthGridCells,
   isDeliveryWeekday,
   startOfLocalDay,
+  parseDeliveryDateId,
   toDeliveryDateId,
 } from "@/utils/deliveryCalendar";
 import { cn } from "@/utils/cn";
@@ -16,6 +17,8 @@ type DeliveryDateCalendarProps = {
   deliveryWeekdays?: Set<number>;
   /** Block days before today. */
   disablePast?: boolean;
+  /** Earliest selectable calendar-day id (`YYYY-MM-DD`). Overrides `disablePast` when set. */
+  minDateId?: string;
   /** When provided, days with no events stay visible but grey and disabled. */
   dateCounts?: ReadonlyMap<string, number>;
   selectedDateId: string;
@@ -28,6 +31,7 @@ type DeliveryDateCalendarProps = {
 export function DeliveryDateCalendar({
   deliveryWeekdays,
   disablePast = false,
+  minDateId,
   dateCounts,
   selectedDateId,
   onSelectDate,
@@ -41,14 +45,20 @@ export function DeliveryDateCalendar({
   });
 
   const today = startOfLocalDay(new Date());
+  const minDate = minDateId
+    ? parseDeliveryDateId(minDateId)
+    : disablePast
+      ? today
+      : null;
   const atEarliestMonth =
-    disablePast &&
-    (visibleMonth.getFullYear() < today.getFullYear() ||
-      (visibleMonth.getFullYear() === today.getFullYear() &&
-        visibleMonth.getMonth() <= today.getMonth()));
+    minDate != null &&
+    (visibleMonth.getFullYear() < minDate.getFullYear() ||
+      (visibleMonth.getFullYear() === minDate.getFullYear() &&
+        visibleMonth.getMonth() <= minDate.getMonth()));
 
   const cells = useMemo(
-    () => getMonthGridCells(visibleMonth.getFullYear(), visibleMonth.getMonth()),
+    () =>
+      getMonthGridCells(visibleMonth.getFullYear(), visibleMonth.getMonth()),
     [visibleMonth],
   );
 
@@ -98,7 +108,9 @@ export function DeliveryDateCalendar({
         ))}
         {cells.map((day, index) => {
           if (!day) {
-            return <div key={`empty-${index}`} className="py-1.5" aria-hidden />;
+            return (
+              <div key={`empty-${index}`} className="py-1.5" aria-hidden />
+            );
           }
 
           const date = new Date(
@@ -106,14 +118,15 @@ export function DeliveryDateCalendar({
             visibleMonth.getMonth(),
             day,
           );
-          const past = disablePast && startOfLocalDay(date).getTime() < today.getTime();
+          const past =
+            minDate != null &&
+            startOfLocalDay(date).getTime() < minDate.getTime();
           const available =
             !past &&
             (!deliveryWeekdays || isDeliveryWeekday(date, deliveryWeekdays));
           const dateId = toDeliveryDateId(date);
           const selected = dateId === selectedDateId;
-          const hasEvents =
-            !dateCounts || (dateCounts.get(dateId) ?? 0) > 0;
+          const hasEvents = !dateCounts || (dateCounts.get(dateId) ?? 0) > 0;
 
           if (!available || !hasEvents) {
             return (

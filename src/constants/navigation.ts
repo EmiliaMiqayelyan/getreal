@@ -33,6 +33,7 @@ export const SUPERADMIN_NAV_SECTIONS: NavSection[] = [
   {
     title: "MAIN",
     items: [
+      { label: "Dashboard", href: ROUTES.dashboard, icon: "dashboard" },
       { label: "Distributors", href: ROUTES.distributors, icon: "truck" },
       { label: "Source", href: ROUTES.source, icon: "source" },
       { label: "Items", href: ROUTES.items, icon: "items" },

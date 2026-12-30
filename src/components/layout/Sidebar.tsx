@@ -1,9 +1,13 @@
 import { Link, useLocation } from "react-router";
-import { X } from "lucide-react";
+import { LayoutDashboard, X } from "lucide-react";
 import { BrandLogo } from "@/components/layout/BrandLogo";
 import { CountBadge } from "@/components/ui/Badge";
 import { APP_NAME, ROUTES } from "@/constants";
-import { getNavSections, getRoleHome, type NavItem } from "@/constants/navigation";
+import {
+  getNavSections,
+  getRoleHome,
+  type NavItem,
+} from "@/constants/navigation";
 import { useRolesUsers } from "@/context/RolesUsersContext";
 import { getTotalOrderDemandCount } from "@/utils/distributorOrdersPage";
 import { cn } from "@/utils/cn";
@@ -25,7 +29,8 @@ const SIDEBAR_ICONS: Record<string, string> = {
   [ROUTES.inventory]: "/icons/sidebar-icons/inventory.png",
   [ROUTES.customers]: "/icons/sidebar-icons/customers.png",
   [ROUTES.customerOrders]: "/icons/sidebar-icons/customerorders.png",
-  [ROUTES.distributorDeliveries]: "/icons/sidebar-icons/distributorreceiving.png",
+  [ROUTES.distributorDeliveries]:
+    "/icons/sidebar-icons/distributorreceiving.png",
   [ROUTES.packingCoolers]: "/icons/sidebar-icons/coolerpacking.png",
   [ROUTES.packerManager]: "/icons/sidebar-icons/packermanager.png",
   [ROUTES.roles]: "/icons/sidebar-icons/roles.png",
@@ -65,6 +70,15 @@ function SidebarItem({
             active ? "opacity-100" : "opacity-40 group-hover:opacity-100",
           )}
         />
+      ) : item.icon === "dashboard" ? (
+        <LayoutDashboard
+          size={20}
+          strokeWidth={1.75}
+          className={cn(
+            "size-5 shrink-0",
+            active ? "opacity-100" : "opacity-40 group-hover:opacity-100",
+          )}
+        />
       ) : null}
       <span className="flex-1 truncate">{item.label}</span>
       {badge != null ? <CountBadge>{badge}</CountBadge> : null}
@@ -86,7 +100,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
   return (
     <aside
       className={cn(
-        "flex h-full min-h-0 w-sidebar shrink-0 flex-col self-stretch overflow-hidden bg-sidebar",
+        "w-sidebar bg-sidebar flex h-full min-h-0 shrink-0 flex-col self-stretch overflow-hidden",
         "fixed inset-y-0 left-0 z-50 transition-transform duration-200 ease-out lg:static lg:translate-x-0",
         open ? "translate-x-0" : "-translate-x-full lg:translate-x-0",
       )}

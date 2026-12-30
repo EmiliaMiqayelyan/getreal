@@ -21,7 +21,7 @@ export function IconButton({
     <button
       type={type}
       className={cn(
-        "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-md text-muted transition-colors",
+        "text-muted inline-flex shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors",
         "hover:bg-surface-hover hover:text-foreground",
         "focus-visible:ring-2 focus-visible:ring-[#2E2E2E]/20 focus-visible:outline-none",
         "disabled:pointer-events-none disabled:opacity-40",

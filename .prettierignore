@@ -10,3 +10,8 @@ out
 # Misc
 coverage
 *.tsbuildinfo
+
+# Editor / scratch / third-party exports
+.idea
+.tmp-ui-verify
+postman_collection.json

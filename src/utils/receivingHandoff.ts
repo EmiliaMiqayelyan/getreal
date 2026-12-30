@@ -1,22 +1,30 @@
 import type { Item } from "@/types/item";
-import type { ReceivingHandoffLine, ReceivingHandoffOrder } from "@/types/receiving";
+import type {
+  ReceivingHandoffLine,
+  ReceivingHandoffOrder,
+} from "@/types/receiving";
 import {
   catalogItemUuid,
   findCatalogItem,
   parentCategory,
 } from "@/utils/inventoryView";
+import { calendarDayPart, parseApiDate } from "@/utils/deliveryCalendar";
 
 export function formatReceivedAt(date = new Date()) {
-  return date.toLocaleString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).replace(",", " ·");
+  return date
+    .toLocaleString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    })
+    .replace(",", " ·");
 }
 
-export function acceptedLinesOnly(order: ReceivingHandoffOrder): ReceivingHandoffOrder {
+export function acceptedLinesOnly(
+  order: ReceivingHandoffOrder,
+): ReceivingHandoffOrder {
   return {
     ...order,
     items: order.items.filter((item) => item.status === "accepted"),
@@ -25,8 +33,9 @@ export function acceptedLinesOnly(order: ReceivingHandoffOrder): ReceivingHandof
 
 export function formatExpirationLabel(iso: string) {
   if (!iso) return "";
-  const date = new Date(`${iso}T12:00:00`);
-  if (Number.isNaN(date.getTime())) return iso;
+  const day = calendarDayPart(iso);
+  const date = day ? new Date(`${day}T12:00:00`) : parseApiDate(iso);
+  if (!date || Number.isNaN(date.getTime())) return iso;
   return date.toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
@@ -69,7 +78,11 @@ export function handoffToStockSections(
 
   for (const item of items) {
     if (item.status !== "accepted") continue;
-    const linked = findCatalogItem(catalog, item.catalogItemId || item.itemId, item.itemName);
+    const linked = findCatalogItem(
+      catalog,
+      item.catalogItemId || item.itemId,
+      item.itemName,
+    );
     const group = parentCategory(linked?.category || item.category || "");
     const title = linked?.subcategory?.trim() || item.category?.trim() || group;
     const id = `${group}::${title}`;
@@ -102,6 +115,15 @@ export function handoffToStockSections(
   return [...sections.values()];
 }
 
+function escapeHtml(value: string) {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 export function printItemLabel(params: {
   itemName: string;
   itemId: string;
@@ -109,13 +131,17 @@ export function printItemLabel(params: {
   distributor: string;
   expiration?: string;
 }) {
-  const exp = params.expiration
-    ? formatExpirationLabel(params.expiration)
-    : "—";
+  const exp = escapeHtml(
+    params.expiration ? formatExpirationLabel(params.expiration) : "—",
+  );
+  const itemName = escapeHtml(params.itemName);
+  const itemId = escapeHtml(params.itemId);
+  const deliveryId = escapeHtml(params.deliveryId);
+  const distributor = escapeHtml(params.distributor);
   const html = `<!doctype html>
 <html>
 <head>
-  <title>Print Label · ${params.itemId}</title>
+  <title>Print Label · ${itemId}</title>
   <style>
     body { font-family: system-ui, sans-serif; padding: 24px; color: #111; }
     h1 { font-size: 18px; margin: 0 0 12px; }
@@ -124,17 +150,19 @@ export function printItemLabel(params: {
   </style>
 </head>
 <body>
-  <h1>${params.itemName}</h1>
-  <div class="row"><div class="label">Item / Order ID</div>${params.itemId}</div>
-  <div class="row"><div class="label">Delivery ID</div>${params.deliveryId}</div>
-  <div class="row"><div class="label">Distributor</div>${params.distributor}</div>
+  <h1>${itemName}</h1>
+  <div class="row"><div class="label">Item / Order ID</div>${itemId}</div>
+  <div class="row"><div class="label">Delivery ID</div>${deliveryId}</div>
+  <div class="row"><div class="label">Distributor</div>${distributor}</div>
   <div class="row"><div class="label">Expiration</div>${exp}</div>
   <script>window.onload = () => { window.print(); };</script>
 </body>
 </html>`;
 
-  const popup = window.open("", "_blank", "noopener,noreferrer,width=420,height=480");
+  // No "noopener" here: with it, window.open always returns null and nothing prints.
+  const popup = window.open("", "_blank", "width=420,height=480");
   if (!popup) return;
+  popup.opener = null;
   popup.document.write(html);
   popup.document.close();
 }

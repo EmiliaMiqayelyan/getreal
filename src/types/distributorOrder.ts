@@ -62,6 +62,17 @@ export type ReviewGroup = {
   totalPrice: number;
 };
 
+export type PlacedOrderItem = {
+  sku: string;
+  itemName: string;
+  source: string;
+  quantity: number;
+  price: number;
+  unit: string;
+  /** Sellable product UUID for PATCH /orders/:id. */
+  productId?: string;
+};
+
 export type PlacedOrder = {
   id: string;
   /** UUID for GET /orders/:id. */
@@ -79,15 +90,14 @@ export type PlacedOrder = {
   deliveryDate: string;
   /** Local calendar day (`YYYY-MM-DD`) used by the date chips and list filter. */
   deliveryDateId?: string;
+  /** Full ISO datetime used when editing delivery date and time. */
+  deliveryDateIso?: string;
+  /** API status. In Progress orders stay editable until receiving validates them. */
+  status?: string;
+  /** Set when Distributor Receiving validates the order. */
+  validatedAt?: string | null;
   totalPrice: number;
-  items: Array<{
-    sku: string;
-    itemName: string;
-    source: string;
-    quantity: number;
-    price: number;
-    unit: string;
-  }>;
+  items: PlacedOrderItem[];
 };
 
 export type DeliveredOrderStatus = "Delivered" | "Partial";
@@ -145,5 +155,13 @@ export type ManualOrderDraft = {
   /** Full ISO datetime for POST /orders when available. */
   deliveryDateIso?: string;
   totalPrice: number;
+  items: PlacedOrder["items"];
+};
+
+/** Prefill for editing a placed distributor order that has not been received. */
+export type EditOrderDraft = {
+  distributor: string;
+  deliveryDateId?: string;
+  deliveryDateIso?: string;
   items: PlacedOrder["items"];
 };

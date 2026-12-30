@@ -193,9 +193,7 @@ export function ManageSubcategoriesModal({
             </div>
           </div>
 
-          {error ? (
-            <p className="text-[11px] text-[#E25B5B]">{error}</p>
-          ) : null}
+          {error ? <p className="text-[11px] text-[#E25B5B]">{error}</p> : null}
 
           <div>
             <p className="mb-2 text-[11px] font-semibold tracking-[0.06em] text-[#6B7180] uppercase">
@@ -231,6 +229,7 @@ export function ManageSubcategoriesModal({
                             }
                             if (event.key === "Escape") {
                               event.preventDefault();
+                              event.stopPropagation();
                               cancelEdit();
                             }
                           }}

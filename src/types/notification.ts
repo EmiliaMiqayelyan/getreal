@@ -34,5 +34,14 @@ export type PushNotification = {
   scheduledFor: string | null;
   /** Whether the one-time broadcast has already been sent. */
   isSent: boolean;
+  /** ISO datetime of the most recent send from `lastSentAt`. */
+  lastSentAt: string | null;
   category: NotificationCategory | "";
+  /** When true, the customer app should show the in-app dialog. */
+  appDialogVisible: boolean;
+  appDialogHeadline: string;
+  appDialogBody: string;
+  appDialogCoverUrl: string;
+  /** Target zip code; empty means every zip code. */
+  zipCode: string;
 };

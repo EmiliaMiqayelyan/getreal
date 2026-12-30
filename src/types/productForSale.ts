@@ -7,6 +7,8 @@ export type ProductForSale = {
   itemId: string;
   sortOrder: number;
   live: boolean;
+  /** When true, customers cannot order more than currently available inventory. */
+  limitOrderQuantityToInventory: boolean;
   merchandisingName: string;
   category: string;
   subcategory: string;

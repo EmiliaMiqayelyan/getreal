@@ -5,10 +5,7 @@ import {
   isApiConfigured,
   setAuthToken,
 } from "@/lib/api";
-import {
-  mapApiRoleToAppRole,
-  usernameToLoginEmail,
-} from "@/lib/api/session";
+import { mapApiRoleToAppRole, usernameToLoginEmail } from "@/lib/api/session";
 import type { RolePermissions } from "@/types/admin";
 import {
   ADMIN_ROLE_PERMISSIONS,
@@ -57,7 +54,7 @@ export const DEMO_ACCOUNTS = {
     username: "admin",
     password: "getreal",
     role: "superadmin" as const,
-    home: "/distributors",
+    home: "/dashboard",
   },
   warehouse: {
     username: "warehouse",
@@ -127,7 +124,9 @@ function decodeJwtPayload(token: string): Record<string, unknown> | null {
   if (!segment) return null;
   try {
     const padded = segment.replace(/-/g, "+").replace(/_/g, "/");
-    const json = atob(padded.padEnd(padded.length + ((4 - (padded.length % 4)) % 4), "="));
+    const json = atob(
+      padded.padEnd(padded.length + ((4 - (padded.length % 4)) % 4), "="),
+    );
     const parsed = JSON.parse(json) as unknown;
     return parsed && typeof parsed === "object"
       ? (parsed as Record<string, unknown>)
@@ -135,6 +134,13 @@ function decodeJwtPayload(token: string): Record<string, unknown> | null {
   } catch {
     return null;
   }
+}
+
+/** True when the JWT carries an `exp` claim that has passed. */
+function isTokenExpired(token: string): boolean {
+  const exp = decodeJwtPayload(token)?.exp;
+  if (typeof exp !== "number" || !Number.isFinite(exp)) return false;
+  return Date.now() >= exp * 1000;
 }
 
 function readStoredProfile(): SessionProfile | null {
@@ -171,8 +177,10 @@ export function getSessionProfile(): SessionProfile {
     return token ? decodeJwtPayload(token) : null;
   })();
   const tokenPermissions = apiPermissionNames(payload?.permissions);
-  const tokenRole = typeof payload?.role === "string" ? payload.role : undefined;
-  const tokenEmail = typeof payload?.email === "string" ? payload.email : undefined;
+  const tokenRole =
+    typeof payload?.role === "string" ? payload.role : undefined;
+  const tokenEmail =
+    typeof payload?.email === "string" ? payload.email : undefined;
   const tokenId = typeof payload?.id === "string" ? payload.id : undefined;
   return {
     id: tokenId || stored?.id,
@@ -187,7 +195,8 @@ export function getSessionProfile(): SessionProfile {
 
 function formatRoleLabel(role: string): string {
   const normalized = role.trim().toLowerCase();
-  if (normalized === "admin" || normalized.includes("super")) return "Super Admin";
+  if (normalized === "admin" || normalized.includes("super"))
+    return "Super Admin";
   return role
     .trim()
     .replace(/[_-]+/g, " ")
@@ -206,7 +215,9 @@ export function getSessionPermissionNames(): string[] {
   if (!isAuthenticated()) return [];
   if (!isApiConfigured()) {
     if (getRole() === "warehouse") return [...WAREHOUSE_API_PERMISSIONS];
-    return [...new Set([...Object.values(API_PERMISSION_FOR), "manage:orders"])];
+    return [
+      ...new Set([...Object.values(API_PERMISSION_FOR), "manage:orders"]),
+    ];
   }
   return getSessionProfile().permissions;
 }
@@ -234,6 +245,13 @@ export function isAuthenticated(): boolean {
 
     // When API is configured, a Bearer token is required for authorized calls.
     if (isApiConfigured() && !getAuthToken()) {
+      clearSessionStorage();
+      return false;
+    }
+
+    // An expired JWT would make every API call fail with 401; sign out instead.
+    const token = getAuthToken();
+    if (token && isTokenExpired(token)) {
       clearSessionStorage();
       return false;
     }
@@ -330,8 +348,7 @@ function extractLoginUser(response: unknown): {
 }
 
 export type LoginResult =
-  | { ok: true; role: AppRole }
-  | { ok: false; message: string };
+  { ok: true; role: AppRole } | { ok: false; message: string };
 
 /**
  * Authenticate against the backend when VITE_API_URL is set.

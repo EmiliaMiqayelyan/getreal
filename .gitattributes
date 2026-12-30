@@ -1,0 +1,14 @@
+# Keep LF in the repository and in every working copy (Windows included),
+# so Prettier, diffs and editors agree regardless of core.autocrlf.
+* text=auto eol=lf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.pdf binary

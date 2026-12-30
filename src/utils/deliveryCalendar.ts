@@ -10,7 +10,15 @@ const WEEKDAY_TO_INDEX: Record<string, number> = {
   Sat: 6,
 };
 
-export const CALENDAR_WEEKDAY_HEADERS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+export const CALENDAR_WEEKDAY_HEADERS = [
+  "Su",
+  "Mo",
+  "Tu",
+  "We",
+  "Th",
+  "Fr",
+  "Sa",
+];
 
 export function toDeliveryDateId(date: Date) {
   const year = date.getFullYear();
@@ -19,14 +27,37 @@ export function toDeliveryDateId(date: Date) {
   return `${year}-${month}-${day}`;
 }
 
+/**
+ * `YYYY-MM-DD`, or the same day stored as midnight UTC (`2026-08-20T00:00:00.000Z`).
+ * Both mean a calendar day, not an instant: parsing them with `new Date()` lands on
+ * the previous day anywhere west of UTC.
+ */
+const CALENDAR_DAY_VALUE =
+  /^(\d{4}-\d{2}-\d{2})(?:T00:00(?::00(?:\.0+)?)?(?:Z|[+-]00:?00))?$/;
+
+/** The `YYYY-MM-DD` part when `value` is a calendar day (see above), else null. */
+export function calendarDayPart(value?: string | null): string | null {
+  const match = CALENDAR_DAY_VALUE.exec(value?.trim() ?? "");
+  return match ? match[1]! : null;
+}
+
+/**
+ * Parse an API date. Calendar days become local midnight of that day; real
+ * timestamps are parsed as instants. Returns null when unparseable.
+ */
+export function parseApiDate(value?: string | null): Date | null {
+  const trimmed = value?.trim();
+  if (!trimmed) return null;
+  const day = calendarDayPart(trimmed);
+  if (day) return parseDeliveryDateId(day);
+  const parsed = new Date(trimmed);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
 /** Calendar-day id for an API timestamp or `YYYY-MM-DD` value. Date-only strings stay on that day. */
 export function deliveryDateIdFromValue(value?: string | null) {
-  if (!value?.trim()) return "";
-  const trimmed = value.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
-  const parsed = new Date(trimmed);
-  if (Number.isNaN(parsed.getTime())) return "";
-  return toDeliveryDateId(parsed);
+  const parsed = parseApiDate(value);
+  return parsed ? toDeliveryDateId(parsed) : "";
 }
 
 export function parseDeliveryDateId(id: string) {
@@ -107,10 +138,7 @@ export function getDeliveryWeekdayIndices(
   return indices;
 }
 
-export function isDeliveryWeekday(
-  date: Date,
-  deliveryWeekdays: Set<number>,
-) {
+export function isDeliveryWeekday(date: Date, deliveryWeekdays: Set<number>) {
   return deliveryWeekdays.has(date.getDay());
 }
 
@@ -122,6 +150,9 @@ export function startOfLocalDay(date: Date) {
 
 /** Customer and distributor order chips are weekly Wednesdays (JS weekday 3). */
 export const WEDNESDAY_WEEKDAYS = new Set([3]);
+
+/** Customer deliveries can land on Monday or Wednesday. */
+export const CUSTOMER_DELIVERY_WEEKDAYS = new Set([1, 3]);
 
 export function isWednesdayDateId(dateId: string) {
   const date = parseDeliveryDateId(dateId);
@@ -142,6 +173,81 @@ export function deliveryWeekId(dayId: string) {
   return day ? toDeliveryDateId(upcomingWednesday(day)) : dayId;
 }
 
+export function isCustomerDeliveryDateId(
+  dateId: string,
+  weekdays: Set<number> = CUSTOMER_DELIVERY_WEEKDAYS,
+) {
+  const date = parseDeliveryDateId(dateId);
+  return date != null && weekdays.has(date.getDay());
+}
+
+/** Today when it is a customer delivery day, otherwise the next Monday or Wednesday. */
+export function upcomingCustomerDeliveryDate(
+  from = new Date(),
+  weekdays: Set<number> = CUSTOMER_DELIVERY_WEEKDAYS,
+) {
+  const date = startOfLocalDay(from);
+  for (let offset = 0; offset < 7; offset += 1) {
+    if (weekdays.has(date.getDay())) return date;
+    date.setDate(date.getDate() + 1);
+  }
+  return date;
+}
+
+/** Keep a customer delivery day; otherwise snap forward to the next one. */
+export function customerDeliveryDateId(
+  dayId: string,
+  weekdays: Set<number> = CUSTOMER_DELIVERY_WEEKDAYS,
+) {
+  const day = dayId ? parseDeliveryDateId(dayId) : null;
+  if (!day) return dayId;
+  if (weekdays.has(day.getDay())) return toDeliveryDateId(day);
+  return toDeliveryDateId(upcomingCustomerDeliveryDate(day, weekdays));
+}
+
+export function shiftCustomerDeliveryDateId(
+  dateId: string,
+  delta: number,
+  weekdays: Set<number> = CUSTOMER_DELIVERY_WEEKDAYS,
+) {
+  const date = parseDeliveryDateId(dateId) ?? startOfLocalDay(new Date());
+  const step = delta < 0 ? -1 : 1;
+  let remaining = Math.abs(delta);
+  while (remaining > 0) {
+    date.setDate(date.getDate() + step);
+    if (weekdays.has(date.getDay())) remaining -= 1;
+  }
+  return toDeliveryDateId(date);
+}
+
+export function previousCustomerDeliveryDateId(
+  dateId: string,
+  weekdays: Set<number> = CUSTOMER_DELIVERY_WEEKDAYS,
+) {
+  return shiftCustomerDeliveryDateId(dateId, -1, weekdays);
+}
+
+/** Consecutive customer delivery-day chips starting at `startDateId`. */
+export function customerDeliveryChips(
+  startDateId: string,
+  length: number,
+  counts: ReadonlyMap<string, number> = new Map(),
+  weekdays: Set<number> = CUSTOMER_DELIVERY_WEEKDAYS,
+): WednesdayOrderChip[] {
+  const chips: WednesdayOrderChip[] = [];
+  let cursor = customerDeliveryDateId(startDateId, weekdays);
+  for (let index = 0; index < length; index += 1) {
+    const date = parseDeliveryDateId(cursor);
+    chips.push({
+      id: cursor,
+      label: date ? formatDeliveryChipLabel(date) : cursor,
+      count: counts.get(cursor) ?? 0,
+    });
+    cursor = shiftCustomerDeliveryDateId(cursor, 1, weekdays);
+  }
+  return chips;
+}
+
 export type WednesdayOrderChip = {
   id: string;
   label: string;
@@ -149,7 +255,11 @@ export type WednesdayOrderChip = {
 };
 
 /** Move a calendar-day id by `days`. Invalid ids start from `fallback`. */
-export function shiftDateId(dateId: string, days: number, fallback = new Date()) {
+export function shiftDateId(
+  dateId: string,
+  days: number,
+  fallback = new Date(),
+) {
   const date = parseDeliveryDateId(dateId) ?? startOfLocalDay(fallback);
   date.setDate(date.getDate() + days);
   return toDeliveryDateId(date);
@@ -169,14 +279,26 @@ export function earliestCurrentChipId(dateId: string, from = new Date()) {
   return toDeliveryDateId(earliest);
 }
 
-/** Move a weekly chip by `deltaWeeks`, never earlier than today. */
+/** How far carousel chips may go before the current delivery week. */
+export const CAROUSEL_PAST_WEEKS = 3;
+
+/** Earliest weekly chip reachable on carousels: current week minus 3 weeks. */
+export function earliestCarouselChipId(dateId: string, from = new Date()) {
+  return shiftDateId(
+    earliestCurrentChipId(dateId, from),
+    -CAROUSEL_PAST_WEEKS * 7,
+    from,
+  );
+}
+
+/** Move a weekly chip by `deltaWeeks`, never earlier than 3 weeks before the current week. */
 export function shiftCurrentWeekId(
   dateId: string,
   deltaWeeks: number,
   from = new Date(),
 ) {
   const next = shiftDateId(dateId, deltaWeeks * 7, from);
-  const floor = earliestCurrentChipId(dateId, from);
+  const floor = earliestCarouselChipId(dateId, from);
   return next < floor ? floor : next;
 }
 

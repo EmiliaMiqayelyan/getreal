@@ -1,8 +1,4 @@
-import {
-  ITEM_SUBCATEGORIES,
-  type Item,
-  type ItemPhoto,
-} from "@/types/item";
+import { ITEM_SUBCATEGORIES, type Item, type ItemPhoto } from "@/types/item";
 import type { ProductForSale } from "@/types/productForSale";
 import { findByEntityRef } from "@/utils/entityIds";
 import { getItemSaleUnit } from "@/utils/items";
@@ -154,10 +150,10 @@ export function resolveProductInheritedFields(
 export function hasActiveProductFilters(criteria: ProductFilterCriteria) {
   return Boolean(
     criteria.query.trim() ||
-      criteria.subcategory ||
-      criteria.distributor ||
-      criteria.source ||
-      criteria.tab !== "All",
+    criteria.subcategory ||
+    criteria.distributor ||
+    criteria.source ||
+    criteria.tab !== "All",
   );
 }
 
@@ -245,7 +241,8 @@ export function groupProductsForSale(
     const inherited = resolveProductInheritedFields(row, items);
     const category = inherited.category;
     const subcategory = inherited.subcategory;
-    const subcategories = byCategory.get(category) ?? new Map<string, ProductForSale[]>();
+    const subcategories =
+      byCategory.get(category) ?? new Map<string, ProductForSale[]>();
     const rows = subcategories.get(subcategory) ?? [];
     rows.push(row);
     subcategories.set(subcategory, rows);
@@ -306,7 +303,9 @@ export function reorderProductsInSubcategory(
 
   const inSubcategory = products.filter((product) => {
     const inherited = resolveProductInheritedFields(product, items);
-    return inherited.category === category && inherited.subcategory === subcategory;
+    return (
+      inherited.category === category && inherited.subcategory === subcategory
+    );
   });
   const base = inSubcategory.length
     ? Math.min(...inSubcategory.map((product) => product.sortOrder))
@@ -338,6 +337,9 @@ export function formatSubcategoryTitle(subcategory: string) {
   return subcategory.trim() || "Other";
 }
 
-export function isProductTab(value: string, categoryNames: string[] = []): boolean {
+export function isProductTab(
+  value: string,
+  categoryNames: string[] = [],
+): boolean {
   return value === "All" || categoryNames.includes(value);
 }

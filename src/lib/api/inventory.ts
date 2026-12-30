@@ -1,6 +1,4 @@
-import { isUuid } from "@/utils/entityIds";
-
-import { apiRequest } from "./client";
+import { ApiError, apiRequest } from "./client";
 import type { ApiInventory } from "./types";
 import { normalizeNamedList, pickNamedEntity } from "./normalize";
 
@@ -17,7 +15,11 @@ export type CreateInventoryPayload = {
   status?: InventoryStatus;
 };
 
-export type UpdateInventoryPayload = Partial<CreateInventoryPayload>;
+export type UpdateInventoryPayload = Partial<CreateInventoryPayload> & {
+  /** Relative non-zero change. Alternative to absolute `quantity`. */
+  delta?: number;
+  reason?: string;
+};
 
 export type StoreInventoryItemPayload = {
   /** Catalog item UUID. The store contract uses `itemId`, not `productId`. */
@@ -36,6 +38,32 @@ export type StoreInventoryPayload = {
 
 export type SplitInventoryPayload = {
   splits: Array<{ quantity: number; location: string }>;
+};
+
+/** PATCH /inventory/:id/adjust uses a signed delta, not the absolute quantity. */
+export type AdjustInventoryPayload = {
+  quantity: number;
+  previousQuantity: number;
+  reason: string;
+};
+
+export type ManualInventoryAdjustPayload = {
+  itemId?: string;
+  productId?: string;
+  delta?: number;
+  operation?: "add" | "subtract";
+  quantity?: number;
+  location?: string;
+  expirationDate?: string;
+  status?: InventoryStatus;
+  reason?: string;
+};
+
+export type ManualInventoryAdjustResult = {
+  itemId?: string;
+  delta?: number;
+  records?: ApiInventory[];
+  reason?: string | null;
 };
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -276,42 +304,6 @@ export function expirationTimestamp(value: string | null | undefined) {
   return new Date(parsed).toISOString();
 }
 
-export function moneyAmount(
-  value: string | number | null | undefined,
-): number | undefined {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return Math.round(value * 100) / 100;
-  }
-  const text = cleanText(typeof value === "string" ? value : undefined);
-  if (!text || /^\d{4}-\d{2}-\d{2}/.test(text)) return undefined;
-  const parsed = Number(text.replace(/[$,]/g, ""));
-  if (!Number.isFinite(parsed)) return undefined;
-  return Math.round(parsed * 100) / 100;
-}
-
-/** Build the inventory write body from the stock workflow, skipping empty values. */
-export function buildInventoryPayload(input: {
-  itemId: string;
-  quantity: number;
-  location?: string | null;
-  expirationDate?: string | null;
-  distributorOrderId?: string | null;
-  status?: InventoryStatus | null;
-}): CreateInventoryPayload {
-  const body: CreateInventoryPayload = {
-    itemId: input.itemId,
-    quantity: Math.max(0, Math.round(input.quantity)),
-  };
-  const location = cleanText(input.location);
-  if (location) body.location = location;
-  const expirationDate = expirationTimestamp(input.expirationDate);
-  if (expirationDate) body.expirationDate = expirationDate;
-  const orderId = cleanText(input.distributorOrderId);
-  if (orderId && isUuid(orderId)) body.distributorOrderId = orderId;
-  if (input.status) body.status = input.status;
-  return body;
-}
-
 function readCents(
   record: Record<string, unknown>,
   key: string,
@@ -448,6 +440,46 @@ export const inventoryApi = {
 
   update(id: string, body: UpdateInventoryPayload) {
     return writeInventory("PATCH", `/inventory/${id}`, body);
+  },
+
+  adjust(id: string, body: { delta: number; reason: string }) {
+    return apiRequest<unknown>(`/inventory/${id}/adjust`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }).then((payload) => unwrapInventory(payload));
+  },
+
+  /** POST /inventory/adjust — add or subtract by catalog item, recording the reason. */
+  adjustByItem(body: ManualInventoryAdjustPayload) {
+    return apiRequest<ManualInventoryAdjustResult>("/inventory/adjust", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  },
+
+  /**
+   * Set a lot to an absolute quantity through the manual adjust endpoint.
+   * Falls back to PATCH /inventory/:id with quantity + reason.
+   */
+  async setQuantity(id: string, body: AdjustInventoryPayload) {
+    const quantity = Math.max(0, Math.round(body.quantity));
+    const previousQuantity = Math.max(0, Math.round(body.previousQuantity));
+    const delta = quantity - previousQuantity;
+    if (delta === 0) return;
+    try {
+      return await this.adjust(id, { delta, reason: body.reason });
+    } catch (error) {
+      if (
+        error instanceof ApiError &&
+        (error.status === 404 || error.status === 405)
+      ) {
+        return writeInventory("PATCH", `/inventory/${id}`, {
+          quantity,
+          reason: body.reason,
+        });
+      }
+      throw error;
+    }
   },
 
   remove(id: string) {

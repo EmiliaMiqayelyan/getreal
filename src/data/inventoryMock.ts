@@ -104,12 +104,15 @@ function lot(
     | "unit"
     | "location"
   > &
-    Partial<Pick<MockLot, "deliveryDate" | "purchased" | "address">>,
+    Partial<
+      Pick<MockLot, "deliveryDate" | "purchased" | "address" | "editReasons">
+    >,
 ): MockLot {
   return {
     deliveryDate: "Jul 18, 2026, 09:15",
     purchased: "$12.00",
     address: partial.location,
+    editReasons: [],
     ...partial,
   };
 }
@@ -132,8 +135,52 @@ export function createMockInventorySections(): InventorySection[] {
         "angus-chuck",
         "Angus Chuck Ground Beef",
         "Rancho Protein LLC",
-        "1 lb",
-        [],
+        "Unit/case",
+        [
+          lot({
+            recordId: "inv-angus-1",
+            catalogItemId: "cat-angus",
+            orderId: "OPE-10043",
+            distributor: "Rancho Protein LLC",
+            source: "FreshAlley Meat Co",
+            deliveryDate: "Jul 18, 2026, 06:00",
+            purchased: "$12.25",
+            qty: 5,
+            unit: "Unit/case",
+            location: "Freezer 1",
+            editReasons: [
+              {
+                at: "2026-12-21T12:00:00.000Z",
+                by: "Nana",
+                reason: "Vahan ate one apple",
+              },
+              {
+                at: "2026-12-28T12:00:00.000Z",
+                by: "Vahan",
+                reason: "I bring couple lorem ipsum dolor se amat amor",
+              },
+            ],
+          }),
+          lot({
+            recordId: "inv-angus-2",
+            catalogItemId: "cat-angus",
+            orderId: "QS0002",
+            distributor: "Rancho Protein LLC",
+            source: "FreshAlley Meat Co",
+            deliveryDate: "Jul 16, 2026, 07:00",
+            purchased: "$13.50",
+            qty: 2,
+            unit: "Unit/case",
+            location: "Freezer 1",
+            editReasons: [
+              {
+                at: "2026-12-21T12:00:00.000Z",
+                by: "Nana",
+                reason: "Vahan ate one apple",
+              },
+            ],
+          }),
+        ],
       ),
       product(
         "wagyu-tenderloin",
@@ -167,36 +214,30 @@ export function createMockInventorySections(): InventorySection[] {
           }),
         ],
       ),
-      product(
-        "ribeye",
-        "Rib-eye Steak",
-        "Rancho Protein LLC",
-        "1 steak (12 oz)",
-        [
-          lot({
-            recordId: "inv-ribeye-1",
-            catalogItemId: "cat-ribeye",
-            orderId: "ORD-2055",
-            distributor: "Rancho Protein LLC",
-            source: "High Valley Ranch",
-            purchased: "$22.00",
-            qty: 5,
-            unit: "1 steak (12 oz)",
-            location: "Freezer 1",
-          }),
-        ],
-      ),
-      product("ny-strip", "NY Strip Steak", "4PF Co.", "1 steak (12 oz)", [
+      product("ribeye", "Rib-eye Steak", "Rancho Protein LLC", "Unit/case", []),
+      product("ny-strip", "NY Strip Steak", "4PF Co.", "Unit/case", [
         lot({
           recordId: "inv-strip-1",
           catalogItemId: "cat-strip",
-          orderId: "ORD-1882",
+          orderId: "QS0002",
           distributor: "4PF Co.",
-          source: "Black Oak Farm",
-          deliveryDate: "Jul 9, 2026, 11:05",
-          purchased: "$18.75",
+          source: "Mendez Family LLC",
+          deliveryDate: "Jul 16, 2026, 07:00",
+          purchased: "$12.25",
+          qty: 32,
+          unit: "Unit/case",
+          location: "Fridge 2",
+        }),
+        lot({
+          recordId: "inv-strip-2",
+          catalogItemId: "cat-strip",
+          orderId: "QS0002",
+          distributor: "Rancho Protein LLC",
+          source: "FreshAlley Meat Co",
+          deliveryDate: "Jul 16, 2026, 07:00",
+          purchased: "$13.50",
           qty: 3,
-          unit: "1 steak (12 oz)",
+          unit: "Unit/case",
           location: "Fridge 2",
         }),
       ]),

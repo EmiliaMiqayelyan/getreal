@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, ChevronRight, Minus, Plus, X } from "lucide-react";
 
+import { InventoryEditLotModal } from "@/components/inventory/InventoryEditLotModal";
+import { InventoryEditReasonPopover } from "@/components/inventory/InventoryEditReasonPopover";
+
 import { Header } from "@/components/layout/AdminHeader";
 import { LocationHover } from "@/components/shared/LocationHover";
 import { AppLoader } from "@/components/ui/AppLoader";
@@ -16,8 +19,8 @@ import { useAppCatalog, useCatalogSlice } from "@/context/AppCatalogContext";
 import { useRolesUsers } from "@/context/RolesUsersContext";
 import { useApiFeedback } from "@/hooks/useApiFeedback";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
-import { useLazyWindow } from "@/hooks/useLazyWindow";
-import { InfiniteScrollSentinel } from "@/components/ui/InfiniteScrollSentinel";
+import { usePagedList } from "@/hooks/usePagedList";
+import { PaginationBar } from "@/components/ui/PaginationBar";
 import { useFloatingMenu } from "@/hooks/useFloatingMenu";
 import { useScrollLock } from "@/hooks/useScrollLock";
 import {
@@ -26,6 +29,7 @@ import {
   createMockReceivedOrders,
   type MockReceivedOrder,
 } from "@/data/inventoryMock";
+import { getSessionUserName } from "@/lib/auth";
 import { inventoryApi, isApiConfigured, itemsApi } from "@/lib/api";
 import { expirationTimestamp } from "@/lib/api/inventory";
 import { mapApiItemToItem } from "@/lib/api/mappers";
@@ -34,6 +38,12 @@ import type { Item } from "@/types/item";
 import { cn } from "@/utils/cn";
 import { categoryNamesFromCatalog } from "@/utils/categories";
 import { isUuid, recordRef } from "@/utils/entityIds";
+import {
+  appendStoredInventoryEditReason,
+  mergeInventoryEditReasons,
+  readStoredInventoryEditReasons,
+  type InventoryEditReason,
+} from "@/utils/inventoryEditReasons";
 import { floatingMenuStyle } from "@/utils/floatingMenu";
 import {
   appendUnreceivedItems,
@@ -138,12 +148,11 @@ function escapeLabel(value: string) {
 function printStockLabel(item: StockItem) {
   const location = stockItemLocation(item);
   if (!location) return;
-  const popup = window.open(
-    "",
-    "_blank",
-    "noopener,noreferrer,width=420,height=520",
-  );
+  // `noopener` makes window.open return null, so the label could never be
+  // written. Open normally and cut the opener link by hand instead.
+  const popup = window.open("", "_blank", "width=420,height=520");
   if (!popup) return;
+  popup.opener = null;
   const itemId = escapeLabel(item.orderId);
   const itemName = escapeLabel(item.itemName);
   const storage = escapeLabel(location);
@@ -178,7 +187,33 @@ function nextUnusedLocation(used: string[]) {
 }
 
 const GRID =
-  "grid grid-cols-[28px_minmax(72px,0.9fr)_minmax(110px,1.15fr)_minmax(100px,1fr)_minmax(128px,1.15fr)_minmax(84px,0.75fr)_minmax(72px,0.6fr)_minmax(52px,0.45fr)_minmax(96px,0.9fr)] items-center gap-x-3 px-4";
+  "grid grid-cols-[minmax(78px,0.7fr)_minmax(108px,1.1fr)_minmax(108px,1.05fr)_minmax(118px,1.05fr)_minmax(64px,0.55fr)_minmax(70px,0.55fr)_minmax(72px,0.6fr)_minmax(76px,0.65fr)_minmax(80px,0.65fr)_40px] items-center gap-x-2.5 px-4";
+
+function attachStoredEditReasons(
+  sections: InventorySection[],
+): InventorySection[] {
+  return sections.map((section) => ({
+    ...section,
+    products: section.products.map((product) => ({
+      ...product,
+      lots: product.lots.map((lot) => ({
+        ...lot,
+        editReasons: mergeInventoryEditReasons(
+          lot.editReasons,
+          readStoredInventoryEditReasons(lot.recordId),
+        ),
+      })),
+    })),
+  }));
+}
+
+function nextEditReason(reason: string): InventoryEditReason {
+  return {
+    at: new Date().toISOString(),
+    by: getSessionUserName(),
+    reason,
+  };
+}
 
 const STOCK_GRID =
   "grid grid-cols-[minmax(84px,0.7fr)_minmax(110px,1.25fr)_36px_44px_minmax(84px,0.7fr)_minmax(88px,0.75fr)_minmax(112px,1fr)_24px_36px_minmax(104px,0.7fr)] items-center gap-x-3 px-4";
@@ -259,6 +294,19 @@ function LocationSelect({
   );
 }
 
+function InventoryQuantityCell({ quantity }: { quantity: number }) {
+  return (
+    <span
+      className={cn(
+        "min-w-0 text-left font-semibold",
+        quantity <= 0 ? "text-[#E25B5B]" : "text-[#111118]",
+      )}
+    >
+      {quantity}
+    </span>
+  );
+}
+
 function InventoryLocationCell({
   location,
   address,
@@ -280,24 +328,24 @@ function InventoryLocationCell({
         {location}
       </LocationHover>
       {canEdit ? (
-      <button
-        type="button"
-        aria-label="Edit location"
-        title="Edit location"
-        onClick={(event) => {
-          event.stopPropagation();
-          onEditLocation();
-        }}
-        className="relative z-10 inline-flex size-9 shrink-0 items-center justify-center rounded-[8px] bg-[#F5F5F3] opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
-      >
-        <img
-          src="/icons/change-location.png"
-          alt=""
-          width={16}
-          height={18}
-          className="opacity-70"
-        />
-      </button>
+        <button
+          type="button"
+          aria-label="Edit location"
+          title="Edit location"
+          onClick={(event) => {
+            event.stopPropagation();
+            onEditLocation();
+          }}
+          className="relative z-10 inline-flex size-9 shrink-0 items-center justify-center rounded-[8px] bg-[#F5F5F3] opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+        >
+          <img
+            src="/icons/change-location.png"
+            alt=""
+            width={16}
+            height={18}
+            className="opacity-70"
+          />
+        </button>
       ) : null}
     </div>
   );
@@ -343,7 +391,11 @@ function FlatLocationSelect({
     }
 
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") {
+        // Close only this popover, not a dialog underneath it.
+        event.stopPropagation();
+        setOpen(false);
+      }
     }
 
     document.addEventListener("mousedown", onPointerDown);
@@ -711,6 +763,15 @@ function StockItemsView({
         if (section.id !== distributeTarget.sectionId) return section;
 
         const nextItems: StockItem[] = [];
+        // Re-distributing a row must not reuse an id already in this section.
+        const usedIds = new Set(section.items.map((item) => item.id));
+        const uniqueSplitId = (baseId: string) => {
+          let suffix = 1;
+          while (usedIds.has(`${baseId}-loc-${suffix}`)) suffix += 1;
+          const id = `${baseId}-loc-${suffix}`;
+          usedIds.add(id);
+          return id;
+        };
         for (const item of section.items) {
           if (item.id !== distributeTarget.itemId) {
             nextItems.push(item);
@@ -719,7 +780,7 @@ function StockItemsView({
           valid.forEach((split, index) => {
             nextItems.push({
               ...item,
-              id: index === 0 ? item.id : `${item.id}-loc-${index}`,
+              id: index === 0 ? item.id : uniqueSplitId(item.id),
               qty: split.qty,
               qtyAfterUnpack: String(split.qty),
               location: split.location,
@@ -1004,6 +1065,25 @@ type EditLocationTarget = {
   lotIndex: number;
 };
 
+type EditLotTarget =
+  | {
+      mode: "edit";
+      sectionId: string;
+      productId: string;
+      lotIndex: number;
+    }
+  | {
+      mode: "add";
+      sectionId: string;
+      productId: string;
+    };
+
+function catalogItemIdForProduct(product: InventoryProduct) {
+  const fromLot = product.lots.find((lot) => isUuid(lot.catalogItemId));
+  if (fromLot) return fromLot.catalogItemId;
+  return isUuid(product.id) ? product.id : "";
+}
+
 function inventoryRowsFromStorage(
   order: ReceivedOrder,
   ready: StockItem[],
@@ -1134,6 +1214,7 @@ function withStoredOrder(current: InventorySection[], order: ReceivedOrder) {
           unit: item.unit,
           location: placement.location,
           address: placement.location,
+          editReasons: [],
         });
       });
     }
@@ -1147,6 +1228,7 @@ export default function InventoryPage() {
   const { sessionPermissions } = useRolesUsers();
   const canStock = sessionPermissions.inventoryStockItems;
   const canChangeLocation = sessionPermissions.inventoryChangeLocation;
+  const canEditQuantity = sessionPermissions.inventoryEditQuantity;
   const liveInventory = isApiConfigured();
   const { pendingHandoffs, removeHandoff } = useReceivingHandoff();
   const {
@@ -1174,9 +1256,29 @@ export default function InventoryPage() {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [storingId, setStoringId] = useState<string | null>(null);
   const [showToast, setShowToast] = useState(false);
+  const toastTimerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (toastTimerRef.current != null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    },
+    [],
+  );
   const [savingLocation, setSavingLocation] = useState(false);
   const [editTarget, setEditTarget] = useState<EditLocationTarget | null>(null);
   const [editSplits, setEditSplits] = useState<LocationSplit[]>([]);
+  const [lotEditTarget, setLotEditTarget] = useState<EditLotTarget | null>(
+    null,
+  );
+  const [lotEditQty, setLotEditQty] = useState(0);
+  const [lotEditLocation, setLotEditLocation] = useState("");
+  const [lotEditReason, setLotEditReason] = useState("");
+  const [savingLotEdit, setSavingLotEdit] = useState(false);
+  const [removingLot, setRemovingLot] = useState(false);
+  const [lotEditSeedQty, setLotEditSeedQty] = useState<number | undefined>(
+    undefined,
+  );
   const [pendingOrders, setPendingOrders] = useState<MockReceivedOrder[]>(() =>
     liveInventory ? [] : createMockReceivedOrders(),
   );
@@ -1186,44 +1288,46 @@ export default function InventoryPage() {
   /** Ignore an inventory list that started before the latest store or reload. */
   const inventoryLoadId = useRef(0);
 
-  const unreceivedItems = useMemo(
-    () =>
-      apiItems.map((item, index) =>
-        mapApiItemToItem(item, index, {
-          categoriesById: new Map(
-            categories
-              .filter((entry) => entry.id && entry.name)
-              .map((entry) => [entry.id as string, entry.name as string]),
-          ),
-          subcategoriesById: new Map(
-            subcategoryRecords
-              .filter((entry) => entry.id)
-              .map((entry) => [entry.id as string, entry.name]),
-          ),
-          distributorsById: new Map(
-            distributors.flatMap((entry) =>
-              entry.recordId ? [[entry.recordId, entry.name] as const] : [],
-            ),
-          ),
-          sourcesById: new Map(
-            sources.flatMap((entry) =>
-              entry.recordId ? [[entry.recordId, entry.name] as const] : [],
-            ),
-          ),
-        }),
+  const unreceivedItems = useMemo(() => {
+    // Build the lookups once, not once per item.
+    const lookups = {
+      categoriesById: new Map(
+        categories
+          .filter((entry) => entry.id && entry.name)
+          .map((entry) => [entry.id as string, entry.name as string]),
       ),
-    [apiItems, categories, distributors, sources, subcategoryRecords],
-  );
+      subcategoriesById: new Map(
+        subcategoryRecords
+          .filter((entry) => entry.id)
+          .map((entry) => [entry.id as string, entry.name]),
+      ),
+      distributorsById: new Map(
+        distributors.flatMap((entry) =>
+          entry.recordId ? [[entry.recordId, entry.name] as const] : [],
+        ),
+      ),
+      sourcesById: new Map(
+        sources.flatMap((entry) =>
+          entry.recordId ? [[entry.recordId, entry.name] as const] : [],
+        ),
+      ),
+    };
+    return apiItems.map((item, index) =>
+      mapApiItemToItem(item, index, lookups),
+    );
+  }, [apiItems, categories, distributors, sources, subcategoryRecords]);
 
   const sections = useMemo(() => {
-    if (!liveInventory) return localSections;
-    return appendUnreceivedItems(
-      buildInventorySections(
-        catalogItems,
-        liveRows ?? [],
-        categoryNamesFromCatalog(categories),
+    if (!liveInventory) return attachStoredEditReasons(localSections);
+    return attachStoredEditReasons(
+      appendUnreceivedItems(
+        buildInventorySections(
+          catalogItems,
+          liveRows ?? [],
+          categoryNamesFromCatalog(categories),
+        ),
+        unreceivedItems,
       ),
-      unreceivedItems,
     );
   }, [
     catalogItems,
@@ -1357,6 +1461,19 @@ export default function InventoryPage() {
       : null;
   const editTotal = editLot?.qty ?? 0;
 
+  const lotEditProduct =
+    lotEditTarget == null
+      ? null
+      : (sections
+          .find((section) => section.id === lotEditTarget.sectionId)
+          ?.products.find(
+            (product) => product.id === lotEditTarget.productId,
+          ) ?? null);
+  const lotEditLot =
+    lotEditProduct && lotEditTarget?.mode === "edit"
+      ? (lotEditProduct.lots[lotEditTarget.lotIndex] ?? null)
+      : null;
+
   const itemOptions = useMemo(
     () =>
       Array.from(
@@ -1472,7 +1589,7 @@ export default function InventoryPage() {
       ),
     [filteredGroups],
   );
-  const listWindow = useLazyWindow(
+  const listWindow = usePagedList(
     inventoryProducts,
     `${query}|${itemFilter}|${categoryFilter}|${unitFilter}|${distributorFilter}`,
   );
@@ -1488,6 +1605,234 @@ export default function InventoryPage() {
       else next.add(id);
       return next;
     });
+  }
+
+  async function reloadInventoryRows() {
+    const loadId = ++inventoryLoadId.current;
+    const rows = await inventoryApi.list({ fresh: true });
+    if (loadId === inventoryLoadId.current) setLiveRows(rows);
+    return rows;
+  }
+
+  function openEditLotQuantity(
+    sectionId: string,
+    productId: string,
+    lotIndex: number,
+  ) {
+    if (!canEditQuantity) return;
+    const section = sections.find((entry) => entry.id === sectionId);
+    const product = section?.products.find((entry) => entry.id === productId);
+    const lot = product?.lots[lotIndex];
+    if (!lot) return;
+    setLotEditTarget({ mode: "edit", sectionId, productId, lotIndex });
+    setLotEditSeedQty(lot.qty);
+    setLotEditQty(lot.qty);
+    setLotEditLocation(lot.location === "—" ? "" : lot.location);
+    setLotEditReason(lot.editReasons.at(-1)?.reason ?? "");
+  }
+
+  function openAddLot(sectionId: string, productId: string) {
+    if (!canEditQuantity) return;
+    const product = sections
+      .find((section) => section.id === sectionId)
+      ?.products.find((entry) => entry.id === productId);
+    const existingLocation = product?.lots.find(
+      (lot) => lot.location && lot.location !== "—",
+    )?.location;
+    setLotEditTarget({ mode: "add", sectionId, productId });
+    setLotEditSeedQty(undefined);
+    setLotEditQty(1);
+    setLotEditLocation(existingLocation || LOCATION_OPTIONS[0] || "");
+    setLotEditReason("");
+  }
+
+  function closeLotEditModal() {
+    if (savingLotEdit || removingLot) return;
+    setLotEditTarget(null);
+  }
+
+  async function confirmLotEdit() {
+    if (!lotEditTarget || !lotEditProduct) return;
+    const reason = lotEditReason.trim();
+    if (!reason) return;
+    const location =
+      lotEditLocation.trim() && lotEditLocation !== "—"
+        ? lotEditLocation.trim()
+        : (LOCATION_OPTIONS[0] ?? "");
+
+    if (lotEditTarget.mode === "edit") {
+      const lot = lotEditLot;
+      if (!lot) return;
+      if (lotEditQty === lot.qty) return;
+
+      if (lotEditQty <= 0) {
+        await removeLotFromInventory();
+        return;
+      }
+
+      if (liveInventory) {
+        if (!isUuid(lot.recordId)) {
+          showError(
+            "This inventory record has no server id, so it cannot be updated.",
+          );
+          return;
+        }
+        setSavingLotEdit(true);
+        try {
+          await inventoryApi.setQuantity(lot.recordId, {
+            quantity: Math.max(0, Math.round(lotEditQty)),
+            previousQuantity: lot.qty,
+            reason,
+          });
+          appendStoredInventoryEditReason(lot.recordId, nextEditReason(reason));
+          await reloadInventoryRows();
+          setLotEditTarget(null);
+        } catch (error) {
+          notifyApiError(error, "Failed to update quantity.");
+        } finally {
+          setSavingLotEdit(false);
+        }
+        return;
+      }
+
+      setLocalSections((current) =>
+        current.map((section) => {
+          if (section.id !== lotEditTarget.sectionId) return section;
+          return {
+            ...section,
+            products: section.products.map((product) => {
+              if (product.id !== lotEditTarget.productId) return product;
+              const lots = [...product.lots];
+              const existing = lots[lotEditTarget.lotIndex];
+              if (!existing) return product;
+              const entry = nextEditReason(reason);
+              appendStoredInventoryEditReason(existing.recordId, entry);
+              lots[lotEditTarget.lotIndex] = {
+                ...existing,
+                qty: Math.max(0, Math.round(lotEditQty)),
+                editReasons: mergeInventoryEditReasons(existing.editReasons, [
+                  entry,
+                ]),
+              };
+              return { ...product, lots };
+            }),
+          };
+        }),
+      );
+      setLotEditTarget(null);
+      return;
+    }
+
+    const itemId = catalogItemIdForProduct(lotEditProduct);
+    if (liveInventory && !isUuid(itemId)) {
+      showError(
+        `${lotEditProduct.name} has no catalog item id, so inventory cannot be added.`,
+      );
+      return;
+    }
+    if (!location) {
+      showError("Choose a storage location.");
+      return;
+    }
+    const quantity = Math.max(1, Math.round(lotEditQty));
+
+    if (liveInventory) {
+      setSavingLotEdit(true);
+      try {
+        const adjusted = await inventoryApi.adjustByItem({
+          itemId,
+          operation: "add",
+          quantity,
+          location,
+          reason,
+        });
+        const entry = nextEditReason(reason);
+        for (const record of adjusted?.records ?? []) {
+          if (record.id) appendStoredInventoryEditReason(record.id, entry);
+        }
+        await reloadInventoryRows();
+        setExpanded((current) => new Set(current).add(lotEditProduct.id));
+        setLotEditTarget(null);
+      } catch (error) {
+        notifyApiError(error, "Failed to add inventory.");
+      } finally {
+        setSavingLotEdit(false);
+      }
+      return;
+    }
+
+    setLocalSections((current) =>
+      current.map((section) => {
+        if (section.id !== lotEditTarget.sectionId) return section;
+        return {
+          ...section,
+          products: section.products.map((product) => {
+            if (product.id !== lotEditTarget.productId) return product;
+            const stamp = Date.now();
+            const recordId = `local-add-${stamp}`;
+            const entry = nextEditReason(reason);
+            appendStoredInventoryEditReason(recordId, entry);
+            const lot: InventoryLot = {
+              recordId,
+              catalogItemId: itemId || product.id,
+              orderId: "Manual",
+              distributor: product.distributor,
+              source: "—",
+              deliveryDate: "—",
+              purchased: "—",
+              qty: quantity,
+              unit: product.unit,
+              location,
+              address: location,
+              editReasons: [entry],
+            };
+            return { ...product, lots: [...product.lots, lot] };
+          }),
+        };
+      }),
+    );
+    setExpanded((current) => new Set(current).add(lotEditProduct.id));
+    setLotEditTarget(null);
+  }
+
+  async function removeLotFromInventory() {
+    if (!lotEditTarget || lotEditTarget.mode !== "edit" || !lotEditLot) return;
+
+    if (liveInventory) {
+      if (!isUuid(lotEditLot.recordId)) {
+        showError("This lot has no server id, so it cannot be removed.");
+        return;
+      }
+      setRemovingLot(true);
+      try {
+        await inventoryApi.remove(lotEditLot.recordId);
+        await reloadInventoryRows();
+        setLotEditTarget(null);
+      } catch (error) {
+        notifyApiError(error, "Failed to remove inventory lot.");
+        throw error;
+      } finally {
+        setRemovingLot(false);
+      }
+      return;
+    }
+
+    setLocalSections((current) =>
+      current.map((section) => {
+        if (section.id !== lotEditTarget.sectionId) return section;
+        return {
+          ...section,
+          products: section.products.map((product) => {
+            if (product.id !== lotEditTarget.productId) return product;
+            const lots = product.lots.filter(
+              (_, index) => index !== lotEditTarget.lotIndex,
+            );
+            return { ...product, lots };
+          }),
+        };
+      }),
+    );
+    setLotEditTarget(null);
   }
 
   function openEditLocation(
@@ -1539,12 +1884,22 @@ export default function InventoryPage() {
             location: row.location.trim(),
           })),
         });
+      } catch (error) {
+        notifyApiError(error, "Failed to update location.");
+        setSavingLocation(false);
+        return;
+      }
+      // The split is saved: close now so a retry cannot split the lot twice.
+      setEditTarget(null);
+      try {
         const loadId = ++inventoryLoadId.current;
         const rows = await inventoryApi.list({ fresh: true });
         if (loadId === inventoryLoadId.current) setLiveRows(rows);
-        setEditTarget(null);
       } catch (error) {
-        notifyApiError(error, "Failed to update location.");
+        notifyApiError(
+          error,
+          "Location was updated, but the inventory list failed to refresh.",
+        );
       } finally {
         setSavingLocation(false);
       }
@@ -1741,7 +2096,13 @@ export default function InventoryPage() {
     );
     setStoringId(null);
     setShowToast(true);
-    window.setTimeout(() => setShowToast(false), 2500);
+    if (toastTimerRef.current != null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
+      setShowToast(false);
+    }, 2500);
 
     return { ok: true, storedIds: ready.map((item) => item.id) };
   }
@@ -1898,7 +2259,7 @@ export default function InventoryPage() {
                       {sections.map((section) => (
                         <div key={section.id}>
                           <ScrollTable
-                            minWidth="100%"
+                            minWidth={1080}
                             className="rounded-[12px]"
                           >
                             <div
@@ -1910,6 +2271,42 @@ export default function InventoryPage() {
                               <span className="col-span-4 truncate text-[14px] font-semibold tracking-normal text-[#111118] normal-case">
                                 {section.title}
                               </span>
+                              <span className="col-span-2 col-start-6 text-[11px] font-semibold tracking-[0.06em] text-[#8A8A8A] uppercase">
+                                In Stock
+                              </span>
+                              <span className="col-span-2 col-start-8 text-[11px] font-semibold tracking-[0.06em] text-[#8A8A8A] uppercase">
+                                Date Receiving By
+                              </span>
+                            </div>
+
+                            <div
+                              className={cn(
+                                GRID,
+                                PINNED_HEADER,
+                                "h-10 border-b border-[#00000014]",
+                                TABLE_HEADER,
+                              )}
+                            >
+                              <div className="min-w-0 whitespace-nowrap">
+                                Order ID
+                              </div>
+                              <div className="whitespace-nowrap">
+                                Distributor
+                              </div>
+                              <div className="whitespace-nowrap">
+                                {section.sourceLabel}
+                              </div>
+                              <div className="whitespace-nowrap">
+                                Delivery Date
+                              </div>
+                              <div className="whitespace-nowrap">Purchased</div>
+                              <div className="whitespace-nowrap">
+                                Qty Portion
+                              </div>
+                              <div className="whitespace-nowrap">Unit</div>
+                              <div className="whitespace-nowrap">Location</div>
+                              <div className="whitespace-nowrap">Limit</div>
+                              <div aria-hidden />
                             </div>
 
                             <div>
@@ -1932,23 +2329,23 @@ export default function InventoryPage() {
                                           "border-b border-[#00000014]",
                                       )}
                                     >
-                                      <span className="flex items-center justify-start text-[#8A8A8A]">
+                                      <span className="col-span-5 flex min-w-0 items-center gap-2">
                                         <ChevronDown
                                           size={14}
                                           className={cn(
-                                            "transition-transform",
+                                            "shrink-0 transition-transform",
                                             open
                                               ? "rotate-0 text-[#E25B5B]"
                                               : "-rotate-90 text-[#8A8A8A]",
                                           )}
                                         />
-                                      </span>
-                                      <span className="col-span-3 col-start-2 min-w-0 truncate text-[13px] font-semibold text-[#111118]">
-                                        {product.name}
+                                        <span className="min-w-0 truncate text-[13px] font-semibold text-[#111118]">
+                                          {product.name}
+                                        </span>
                                       </span>
                                       <span
                                         className={cn(
-                                          "col-start-7 text-left text-[13px] font-semibold whitespace-nowrap",
+                                          "text-left text-[13px] font-semibold whitespace-nowrap",
                                           total <= 0
                                             ? "text-[#E25B5B]"
                                             : "text-[#111118]",
@@ -1960,40 +2357,37 @@ export default function InventoryPage() {
 
                                     {open ? (
                                       <div className="contents">
-                                        <div
-                                          className={cn(
-                                            GRID,
-                                            PINNED_HEADER,
-                                            "h-10 border-b border-[#00000014]",
-                                            TABLE_HEADER,
-                                          )}
-                                        >
-                                          <div className="min-w-0 whitespace-nowrap">
-                                            Order ID
+                                        {canEditQuantity &&
+                                        product.lots.length === 0 ? (
+                                          <div
+                                            className={cn(
+                                              GRID,
+                                              "border-b border-[#00000014] bg-white py-2",
+                                            )}
+                                          >
+                                            <div className="col-span-10 flex justify-end">
+                                              <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="sm"
+                                                className="h-8 text-[13px] text-[#28402B]"
+                                                onClick={() =>
+                                                  openAddLot(
+                                                    section.id,
+                                                    product.id,
+                                                  )
+                                                }
+                                              >
+                                                <Plus
+                                                  size={14}
+                                                  className="mr-1"
+                                                  strokeWidth={2.5}
+                                                />
+                                                Add inventory
+                                              </Button>
+                                            </div>
                                           </div>
-                                          <div aria-hidden />
-                                          <div className="whitespace-nowrap">
-                                            Distributor
-                                          </div>
-                                          <div className="whitespace-nowrap">
-                                            {section.sourceLabel}
-                                          </div>
-                                          <div className="whitespace-nowrap">
-                                            Delivery Date
-                                          </div>
-                                          <div className="whitespace-nowrap">
-                                            Purchased
-                                          </div>
-                                          <div className="whitespace-nowrap">
-                                            Qty Portion
-                                          </div>
-                                          <div className="whitespace-nowrap">
-                                            Unit
-                                          </div>
-                                          <div className="whitespace-nowrap">
-                                            Location
-                                          </div>
-                                        </div>
+                                        ) : null}
 
                                         {product.lots.length > 0 ? (
                                           product.lots.map((lot, lotIndex) => (
@@ -2013,7 +2407,6 @@ export default function InventoryPage() {
                                                   {lot.orderId}
                                                 </span>
                                               </span>
-                                              <span aria-hidden />
                                               <div className="min-w-0 truncate">
                                                 {lot.distributor}
                                               </div>
@@ -2026,15 +2419,9 @@ export default function InventoryPage() {
                                               <div className="whitespace-nowrap">
                                                 {lot.purchased}
                                               </div>
-                                              <div
-                                                className={cn(
-                                                  "text-left font-semibold",
-                                                  lot.qty <= 0 &&
-                                                    "text-[#E25B5B]",
-                                                )}
-                                              >
-                                                {lot.qty}
-                                              </div>
+                                              <InventoryQuantityCell
+                                                quantity={lot.qty}
+                                              />
                                               <div className="whitespace-nowrap">
                                                 {lot.unit}
                                               </div>
@@ -2050,6 +2437,27 @@ export default function InventoryPage() {
                                                   )
                                                 }
                                               />
+                                              <InventoryEditReasonPopover
+                                                reasons={lot.editReasons}
+                                              />
+                                              {canEditQuantity ? (
+                                                <button
+                                                  type="button"
+                                                  onClick={(event) => {
+                                                    event.stopPropagation();
+                                                    openEditLotQuantity(
+                                                      section.id,
+                                                      product.id,
+                                                      lotIndex,
+                                                    );
+                                                  }}
+                                                  className="justify-self-end text-[13px] font-medium text-[#2165D4] hover:underline"
+                                                >
+                                                  Edit
+                                                </button>
+                                              ) : (
+                                                <span />
+                                              )}
                                             </div>
                                           ))
                                         ) : (
@@ -2068,8 +2476,7 @@ export default function InventoryPage() {
                                             >
                                               -
                                             </span>
-                                            <span aria-hidden />
-                                            <div className="col-span-7">
+                                            <div className="col-span-9">
                                               Inventory Empty
                                             </div>
                                           </div>
@@ -2087,10 +2494,12 @@ export default function InventoryPage() {
                   </section>
                 );
               })}
-              <InfiniteScrollSentinel
-                hasMore={listWindow.hasMore}
-                loadedCount={listWindow.loadedCount}
-                onLoadMore={listWindow.loadMore}
+              <PaginationBar
+                page={listWindow.page}
+                total={listWindow.total}
+                pageSize={listWindow.pageSize}
+                onPageChange={listWindow.setPage}
+                onPageSizeChange={listWindow.setPageSize}
               />
             </div>
 
@@ -2102,6 +2511,29 @@ export default function InventoryPage() {
           </>
         )}
       </div>
+
+      <InventoryEditLotModal
+        open={lotEditTarget != null && lotEditProduct != null}
+        mode={lotEditTarget?.mode ?? "edit"}
+        productName={lotEditProduct?.name ?? ""}
+        distributor={
+          lotEditLot?.distributor || lotEditProduct?.distributor || "—"
+        }
+        source={lotEditLot?.source || "—"}
+        currentQuantity={lotEditSeedQty}
+        quantity={lotEditQty}
+        reason={lotEditReason}
+        onQuantityChange={setLotEditQty}
+        onReasonChange={setLotEditReason}
+        onClose={closeLotEditModal}
+        onConfirm={() => void confirmLotEdit()}
+        onRemove={
+          lotEditTarget?.mode === "edit"
+            ? () => void removeLotFromInventory()
+            : undefined
+        }
+        confirming={savingLotEdit || removingLot}
+      />
 
       <SplitModal
         open={editTarget != null && editLot != null && editProduct != null}

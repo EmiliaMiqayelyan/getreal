@@ -57,7 +57,10 @@ export function AddProductForSaleModal({
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
         if (menuOpen) setMenuOpen(false);
-        else handleClose();
+        else if (!saving) {
+          setItemError("");
+          onClose();
+        }
       }
     }
     window.addEventListener("keydown", onKey);
@@ -247,7 +250,7 @@ export function AddProductForSaleModal({
           ) : null}
         </div>
 
-        <div className="flex items-center justify-end gap-3 border-t border-border px-6 py-4">
+        <div className="border-border flex items-center justify-end gap-3 border-t px-6 py-4">
           <Button variant="ghost" onClick={handleClose}>
             Cancel
           </Button>
@@ -274,7 +277,7 @@ export function AddProductForSaleModal({
               <Search
                 size={INPUT_LEADING_ICON_SIZE}
                 strokeWidth={2}
-                className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-foreground"
+                className="text-foreground pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2"
               />
               <input
                 ref={searchRef}

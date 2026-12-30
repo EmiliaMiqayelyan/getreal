@@ -92,11 +92,7 @@ async function executeFetch<T>(
   if (useAuth) {
     const token = getAuthToken();
     if (!token) {
-      throw new ApiError(
-        "You must be signed in to continue.",
-        401,
-        null,
-      );
+      throw new ApiError("You must be signed in to continue.", 401, null);
     }
     headers.set("Authorization", `Bearer ${token}`);
   }
@@ -229,11 +225,7 @@ export async function apiDownload(
   if (useAuth) {
     const token = getAuthToken();
     if (!token) {
-      throw new ApiError(
-        "You must be signed in to continue.",
-        401,
-        null,
-      );
+      throw new ApiError("You must be signed in to continue.", 401, null);
     }
     headers.set("Authorization", `Bearer ${token}`);
   }
@@ -280,6 +272,8 @@ export async function apiDownload(
   const filename =
     filenameFromContentDisposition(
       response.headers.get("Content-Disposition"),
-    ) ?? fallbackFilename ?? "export.csv";
+    ) ??
+    fallbackFilename ??
+    "export.csv";
   triggerBlobDownload(blob, filename);
 }

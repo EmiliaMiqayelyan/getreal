@@ -1,7 +1,14 @@
 import type { ApiInventory } from "@/lib/api/types";
 import type { Item } from "@/types/item";
 import { ITEM_CATEGORIES, ITEM_SUBCATEGORIES } from "@/types/item";
+import { calendarDayPart, parseApiDate } from "@/utils/deliveryCalendar";
 import { codeFrom, findByEntityRef, isUuid } from "@/utils/entityIds";
+import {
+  mergeInventoryEditReasons,
+  readInventoryEditReasons,
+  readStoredInventoryEditReasons,
+  type InventoryEditReason,
+} from "@/utils/inventoryEditReasons";
 import { getItemUnitLabel } from "@/utils/items";
 
 export type InventoryLot = {
@@ -19,6 +26,8 @@ export type InventoryLot = {
   location: string;
   /** Address revealed when the location cell is hovered. */
   address: string;
+  /** Quantity-edit history shown from the LIMIT / View Reason cell. */
+  editReasons: InventoryEditReason[];
 };
 
 export type InventoryProduct = {
@@ -64,13 +73,17 @@ export function sourceColumnLabel(subcategory: string): "Farmer" | "Source" {
 
 export function formatInventoryDate(value?: string | null) {
   if (!value) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
+  // A calendar day (`YYYY-MM-DD` or midnight UTC) has no time of day: show it
+  // on its own day, without the hour that `new Date()` would shift it to.
+  const isCalendarDay = calendarDayPart(value) != null;
+  const date = isCalendarDay ? parseApiDate(value) : new Date(value);
+  if (!date || Number.isNaN(date.getTime())) return "—";
   const datePart = date.toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
     year: "numeric",
   });
+  if (isCalendarDay) return datePart;
   const hours = String(date.getHours()).padStart(2, "0");
   const minutes = String(date.getMinutes()).padStart(2, "0");
   return `${datePart}, ${hours}:${minutes}`;
@@ -180,6 +193,10 @@ function lotFromRow(
       "—",
     location,
     address,
+    editReasons: mergeInventoryEditReasons(
+      readInventoryEditReasons(row),
+      readStoredInventoryEditReasons(row.id?.trim() || `inv-${index}`),
+    ),
   };
 }
 
@@ -197,23 +214,50 @@ function sameCatalogIdentity(matches: Item[]) {
   });
 }
 
-function catalogMatches(items: Item[], row: ApiInventory) {
-  if (row.itemId) {
-    const linked = findCatalogItem(items, row.itemId);
-    if (linked) return [linked];
-  }
-  const distributor = row.distributorName?.trim().toLowerCase();
-  const source = row.sourceName?.trim().toLowerCase();
-  const unit = row.unit?.trim().toLowerCase();
-  if (!distributor && !source && !unit) return [];
-  return items.filter((item) => {
-    if (distributor && item.distributor.trim().toLowerCase() !== distributor) {
-      return false;
+/**
+ * Lookups over the catalog built once per `buildInventorySections` call, so each
+ * inventory row no longer scans every item. Results match `findCatalogItem` by ref
+ * and the distributor / source / unit filter.
+ */
+function createCatalogMatcher(items: Item[]) {
+  const byRef = new Map<string, Item>();
+  for (const item of items) {
+    // First item wins, like `items.find` in findByEntityRef.
+    for (const key of [item.id, item.recordId]) {
+      if (key && !byRef.has(key)) byRef.set(key, item);
     }
-    if (source && item.source.trim().toLowerCase() !== source) return false;
-    if (unit && item.singleItemUnit.trim().toLowerCase() !== unit) return false;
-    return true;
-  });
+  }
+  const normalized = items.map((item) => ({
+    item,
+    distributor: item.distributor.trim().toLowerCase(),
+    source: item.source.trim().toLowerCase(),
+    unit: item.singleItemUnit.trim().toLowerCase(),
+  }));
+  const filtered = new Map<string, Item[]>();
+
+  return (row: ApiInventory): Item[] => {
+    if (row.itemId) {
+      const linked = byRef.get(row.itemId);
+      if (linked) return [linked];
+    }
+    const distributor = row.distributorName?.trim().toLowerCase();
+    const source = row.sourceName?.trim().toLowerCase();
+    const unit = row.unit?.trim().toLowerCase();
+    if (!distributor && !source && !unit) return [];
+    const key = [distributor ?? "", source ?? "", unit ?? ""].join("\u0000");
+    const cached = filtered.get(key);
+    if (cached) return cached;
+    const matches = normalized
+      .filter((entry) => {
+        if (distributor && entry.distributor !== distributor) return false;
+        if (source && entry.source !== source) return false;
+        if (unit && entry.unit !== unit) return false;
+        return true;
+      })
+      .map((entry) => entry.item);
+    filtered.set(key, matches);
+    return matches;
+  };
 }
 
 /**
@@ -238,8 +282,9 @@ export function buildInventorySections(
     }
   >();
 
+  const catalogMatches = createCatalogMatcher(items);
   rows.forEach((row, index) => {
-    const matches = catalogMatches(items, row);
+    const matches = catalogMatches(row);
     const grouped = sameCatalogIdentity(matches);
     const item = grouped ? matches[0] : undefined;
     const catalogItemId = catalogItemUuid(
@@ -350,15 +395,20 @@ export function appendUnreceivedItems(
     ...section,
     products: [...section.products],
   }));
+  const sectionByKey = new Map<string, InventorySection>();
+  for (const section of next) {
+    const key = `${section.category}\u0000${section.title}`;
+    if (!sectionByKey.has(key)) sectionByKey.set(key, section);
+  }
+  const touched = new Set<InventorySection>();
 
   for (const item of items) {
     const id = item.recordId && isUuid(item.recordId) ? item.recordId : "";
     if (!id || received.has(id)) continue;
     const category = item.category.trim() || "Uncategorized";
     const title = item.subcategory.trim() || category;
-    let section = next.find(
-      (entry) => entry.category === category && entry.title === title,
-    );
+    const key = `${category}\u0000${title}`;
+    let section = sectionByKey.get(key);
     if (!section) {
       section = {
         id: `${category}::${title}`,
@@ -368,6 +418,7 @@ export function appendUnreceivedItems(
         products: [],
       };
       next.push(section);
+      sectionByKey.set(key, section);
     }
     section.products.push({
       id,
@@ -376,55 +427,16 @@ export function appendUnreceivedItems(
       unit: getItemUnitLabel(item) || "—",
       lots: [],
     });
-    section.products.sort((left, right) => left.name.localeCompare(right.name));
+    touched.add(section);
     received.add(id);
   }
 
+  // Stable sort once per changed section: same order as sorting after each insert.
+  for (const section of touched) {
+    section.products.sort((left, right) => left.name.localeCompare(right.name));
+  }
+
   return next;
-}
-
-/**
- * Detail loads can change a product's id (name key → catalog id).
- * Keep rows the user opened pointed at the product that still holds those lots.
- */
-export function remapExpandedProductIds(
-  open: Set<string>,
-  previous: InventorySection[],
-  next: InventorySection[],
-): Set<string> {
-  if (open.size === 0) return open;
-
-  const nextProductByLot = new Map<string, string>();
-  for (const section of next) {
-    for (const product of section.products) {
-      for (const lot of product.lots) {
-        if (lot.recordId) nextProductByLot.set(lot.recordId, product.id);
-      }
-    }
-  }
-
-  const remapped = new Set<string>();
-  const seen = new Set<string>();
-  let changed = false;
-
-  for (const section of previous) {
-    for (const product of section.products) {
-      if (!open.has(product.id)) continue;
-      seen.add(product.id);
-      const nextId =
-        product.lots
-          .map((lot) => nextProductByLot.get(lot.recordId))
-          .find((id): id is string => Boolean(id)) ?? product.id;
-      if (nextId !== product.id) changed = true;
-      remapped.add(nextId);
-    }
-  }
-
-  for (const id of open) {
-    if (!seen.has(id)) remapped.add(id);
-  }
-
-  return changed ? remapped : open;
 }
 
 export function groupInventorySections(sections: InventorySection[]) {

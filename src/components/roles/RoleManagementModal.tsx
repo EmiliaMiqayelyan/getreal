@@ -270,20 +270,22 @@ export function RoleManagementModal({
                                 toggleSelectedPermission(group.accessKey)
                               }
                             />
-                            <div className="space-y-2 border-l border-[#00000014] pl-4">
-                              {group.actions.map((action) => (
-                                <PermissionRow
-                                  key={action.key}
-                                  checked={Boolean(
-                                    selected.permissions[action.key],
-                                  )}
-                                  label={action.label}
-                                  onToggle={() =>
-                                    toggleSelectedPermission(action.key)
-                                  }
-                                />
-                              ))}
-                            </div>
+                            {group.actions.length > 0 ? (
+                              <div className="space-y-2 border-l border-[#00000014] pl-4">
+                                {group.actions.map((action) => (
+                                  <PermissionRow
+                                    key={action.key}
+                                    checked={Boolean(
+                                      selected.permissions[action.key],
+                                    )}
+                                    label={action.label}
+                                    onToggle={() =>
+                                      toggleSelectedPermission(action.key)
+                                    }
+                                  />
+                                ))}
+                              </div>
+                            ) : null}
                           </div>
                         </div>
                       );

@@ -4,6 +4,7 @@ import type { ApiOrder, ApiOrderItem } from "@/lib/api/types";
 import { isUuid } from "@/utils/entityIds";
 import { formatPurchased } from "@/utils/inventoryView";
 import { formatReceivedAt } from "@/utils/receivingHandoff";
+import { parseApiDate } from "@/utils/deliveryCalendar";
 
 export type PendingStorageLine = {
   id: string;
@@ -77,8 +78,8 @@ function centsOf(value: unknown): number | undefined {
 }
 
 function formatExp(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
+  const date = parseApiDate(value);
+  if (!date) return value;
   return date.toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
@@ -113,8 +114,8 @@ function receivedAt(order: ApiOrder) {
     order.updatedAt ||
     order.createdAt ||
     "";
-  const date = stamp ? new Date(stamp) : null;
-  if (!date || Number.isNaN(date.getTime())) return stamp || "—";
+  const date = parseApiDate(stamp);
+  if (!date) return stamp || "—";
   return formatReceivedAt(date);
 }
 
