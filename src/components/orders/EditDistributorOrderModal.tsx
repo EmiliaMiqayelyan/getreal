@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Minus, Plus } from "lucide-react";
 
 import { IdPill } from "@/components/ui/Badge";
@@ -14,6 +14,7 @@ import type {
   ManualOrderDraft,
   PlacedOrderItem,
 } from "@/types/distributorOrder";
+import { formatUsd } from "@/utils/itemPricing";
 import {
   getAddableManualItems,
   getManualCatalogForDistributor,
@@ -43,10 +44,7 @@ type EditDistributorOrderModalProps = {
   onCancelOrder: () => void | Promise<void>;
 };
 
-function money(value: number) {
-  if (Number.isInteger(value)) return `$${value}`;
-  return `$${value.toFixed(2).replace(/\.?0+$/, "")}`;
-}
+const money = formatUsd;
 
 function priceLabel(line: EditLine) {
   const unit =
@@ -66,54 +64,93 @@ function catalogMatch(item: PlacedOrderItem, catalog: ManualCatalogItem[]) {
   );
 }
 
+/** Stable identity for an order line: product id, then SKU, then name. */
+function lineIdentity(line: {
+  productId?: string;
+  sku: string;
+  itemName: string;
+}) {
+  if (line.productId) return `p:${line.productId}`;
+  if (line.sku && line.sku !== "—") return `s:${line.sku}`;
+  return `n:${line.itemName.trim().toLowerCase()}`;
+}
+
+/**
+ * One line per product. A merged display row can hold the same product in
+ * several member orders. Summing them keeps row keys unique and keeps
+ * duplicate product ids out of the save payload.
+ */
 function linesFromDraft(
   draft: EditOrderDraft,
   catalog: ManualCatalogItem[],
 ): EditLine[] {
-  return draft.items
-    .filter((item) => item.quantity > 0)
-    .map((item, index) => {
-      const match = catalogMatch(item, catalog);
-      return {
-        key: item.productId || item.sku || `line-${index}`,
-        id: match?.id || item.productId || item.sku || `line-${index}`,
-        sku: match?.sku || item.sku,
-        itemName: item.itemName,
-        source: item.source || match?.source || "Unassigned source",
-        quantity: item.quantity,
-        price: item.price || match?.price || 0,
-        unit: match?.unit || item.unit,
-        sourcePer: match?.sourcePer || "Unit",
-        productId: item.productId,
-      };
+  const merged = new Map<string, EditLine>();
+  for (const item of draft.items) {
+    if (!(item.quantity > 0)) continue;
+    const key = lineIdentity(item);
+    const existing = merged.get(key);
+    if (existing) {
+      existing.quantity += item.quantity;
+      continue;
+    }
+    const match = catalogMatch(item, catalog);
+    merged.set(key, {
+      key,
+      id: match?.id || item.productId || item.sku || key,
+      sku: match?.sku || item.sku,
+      itemName: item.itemName,
+      source: item.source || match?.source || "Unassigned source",
+      quantity: item.quantity,
+      price: item.price || match?.price || 0,
+      unit: match?.unit || item.unit,
+      sourcePer: match?.sourcePer || "Unit",
+      productId: item.productId,
     });
+  }
+  return Array.from(merged.values());
+}
+
+function linesSignature(lines: EditLine[]) {
+  return lines
+    .map((line) => `${line.key}:${line.quantity}`)
+    .sort()
+    .join("|");
 }
 
 function QtyStepper({
   value,
+  label,
+  disabled,
   onChange,
 }: {
   value: number;
+  label: string;
+  disabled?: boolean;
   onChange: (next: number) => void;
 }) {
   return (
     <div className="flex shrink-0 items-center gap-2">
       <button
         type="button"
-        aria-label="Decrease"
+        aria-label={`Decrease ${label}`}
+        disabled={disabled || value <= 1}
         onClick={() => onChange(Math.max(1, value - 1))}
-        className="flex size-7 items-center justify-center rounded-full bg-[#E8EEE9] text-[#111118] hover:bg-[#DDE6DF]"
+        className="flex size-7 items-center justify-center rounded-full bg-[#E8EEE9] text-[#111118] hover:bg-[#DDE6DF] disabled:cursor-not-allowed disabled:opacity-40"
       >
         <Minus className="size-3.5" strokeWidth={2.5} />
       </button>
-      <span className="min-w-[1rem] text-center text-[14px] font-medium text-[#111118]">
+      <span
+        aria-live="polite"
+        className="min-w-[1.5rem] text-center text-[14px] font-medium text-[#111118] tabular-nums"
+      >
         {value}
       </span>
       <button
         type="button"
-        aria-label="Increase"
+        aria-label={`Increase ${label}`}
+        disabled={disabled}
         onClick={() => onChange(value + 1)}
-        className="flex size-7 items-center justify-center rounded-full bg-[#E8EEE9] text-[#111118] hover:bg-[#DDE6DF]"
+        className="flex size-7 items-center justify-center rounded-full bg-[#E8EEE9] text-[#111118] hover:bg-[#DDE6DF] disabled:cursor-not-allowed disabled:opacity-40"
       >
         <Plus className="size-3.5" strokeWidth={2.5} />
       </button>
@@ -134,6 +171,10 @@ export function EditDistributorOrderModal({
   const [lines, setLines] = useState<EditLine[]>([]);
   const [addValue, setAddValue] = useState("");
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const initialSignature = useRef("");
+  const touched = useRef(false);
+  const loadedDraftKey = useRef("");
 
   const distributorName = draft?.distributor ?? "";
   const catalog = useMemo(
@@ -162,13 +203,26 @@ export function EditDistributorOrderModal({
       setLines([]);
       setAddValue("");
       setConfirmCancel(false);
+      setConfirmDiscard(false);
+      initialSignature.current = "";
+      touched.current = false;
+      loadedDraftKey.current = "";
       return;
     }
-    setLines(linesFromDraft(draft, catalog));
+    // A late catalog refresh only fills in prices and units. It must not
+    // wipe changes the user already made. New order lines always reload.
+    if (touched.current && loadedDraftKey.current === draftKey) return;
+    loadedDraftKey.current = draftKey;
+    touched.current = false;
+    const next = linesFromDraft(draft, catalog);
+    initialSignature.current = linesSignature(next);
+    setLines(next);
     setAddValue("");
     // Reset only when the modal opens or the loaded order lines change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [catalog, draftKey, open]);
+
+  const dirty = linesSignature(lines) !== initialSignature.current;
 
   const grouped = useMemo(() => {
     const map = new Map<string, EditLine[]>();
@@ -209,8 +263,13 @@ export function EditDistributorOrderModal({
     );
   }, [distributors, draft, items, lines, sources]);
 
+  function edit(update: (current: EditLine[]) => EditLine[]) {
+    touched.current = true;
+    setLines(update);
+  }
+
   function setQty(key: string, quantity: number) {
-    setLines((current) =>
+    edit((current) =>
       current.map((line) =>
         line.key === key ? { ...line, quantity: Math.max(1, quantity) } : line,
       ),
@@ -218,37 +277,60 @@ export function EditDistributorOrderModal({
   }
 
   function removeLine(key: string) {
-    setLines((current) => current.filter((line) => line.key !== key));
+    edit((current) => current.filter((line) => line.key !== key));
   }
 
   function addItem(id: string) {
     const item = addable.find((entry) => entry.id === id);
     if (!item) return;
-    setLines((current) => [
-      ...current,
-      {
-        key: item.id,
-        id: item.id,
-        sku: item.sku,
-        itemName: item.name,
-        source: item.source,
-        quantity: 1,
-        price: item.price,
-        unit: item.unit,
-        sourcePer: item.sourcePer,
-        productId: productIdForManualLine(
-          { ...item, quantity: 1 },
-          products,
-          items,
-          draft?.items ?? [],
-        ),
-      },
-    ]);
+    const productId = productIdForManualLine(
+      { ...item, quantity: 1 },
+      products,
+      items,
+      draft?.items ?? [],
+    );
+    const key = lineIdentity({
+      productId,
+      sku: item.sku,
+      itemName: item.name,
+    });
+    edit((current) => {
+      const existing = current.find((line) => line.key === key);
+      if (existing) {
+        return current.map((line) =>
+          line.key === key ? { ...line, quantity: line.quantity + 1 } : line,
+        );
+      }
+      return [
+        ...current,
+        {
+          key,
+          id: item.id,
+          sku: item.sku,
+          itemName: item.name,
+          source: item.source,
+          quantity: 1,
+          price: item.price,
+          unit: item.unit,
+          sourcePer: item.sourcePer,
+          productId,
+        },
+      ];
+    });
     setAddValue("");
   }
 
+  function requestClose() {
+    if (saving) return;
+    if (dirty && !loading) {
+      setConfirmDiscard(true);
+      return;
+    }
+    onClose();
+  }
+
   async function save() {
-    if (!draft || lines.length === 0 || saving) return;
+    if (!draft || lines.length === 0 || !dirty || saving) return;
     await onSave({
       distributor: draft.distributor,
       deliveryDate: draft.deliveryDateId || "",
@@ -271,7 +353,7 @@ export function EditDistributorOrderModal({
       <Modal
         open={open}
         title="Edit Order"
-        onClose={saving ? () => undefined : onClose}
+        onClose={requestClose}
         size="xl"
         footer={
           <div className="flex w-full flex-1 items-center justify-between gap-3">
@@ -288,14 +370,14 @@ export function EditDistributorOrderModal({
                 type="button"
                 className="text-[14px] font-medium text-[#8A8A8A] hover:text-[#111118] disabled:opacity-40"
                 disabled={saving}
-                onClick={onClose}
+                onClick={requestClose}
               >
                 Cancel
               </button>
               <Button
                 variant="dark"
                 loading={saving}
-                disabled={loading || lines.length === 0}
+                disabled={loading || lines.length === 0 || !dirty}
                 onClick={() => void save()}
               >
                 Save Changes
@@ -341,14 +423,18 @@ export function EditDistributorOrderModal({
                       </span>
                       <QtyStepper
                         value={line.quantity}
+                        label={line.itemName}
+                        disabled={saving}
                         onChange={(quantity) => setQty(line.key, quantity)}
                       />
-                      <span className="w-[92px] shrink-0 text-right text-[13px] font-medium whitespace-nowrap text-[#111118]">
+                      <span className="w-[100px] shrink-0 text-right text-[13px] font-medium whitespace-nowrap text-[#111118]">
                         Total: {money(line.price * line.quantity)}
                       </span>
                       <button
                         type="button"
-                        className="shrink-0 text-[13px] font-medium text-[#E25B5B] hover:underline"
+                        aria-label={`Remove ${line.itemName}`}
+                        disabled={saving}
+                        className="shrink-0 text-[13px] font-medium text-[#E25B5B] hover:underline disabled:opacity-40"
                         onClick={() => removeLine(line.key)}
                       >
                         Remove
@@ -359,12 +445,19 @@ export function EditDistributorOrderModal({
               </section>
             ))}
 
+            {lines.length === 0 ? (
+              <p className="rounded-[10px] border border-dashed border-[#00000024] px-4 py-6 text-center text-[13px] text-[#8A8A8A]">
+                Every item has been removed. Add an item to keep this order, or
+                use Cancel Order to cancel it.
+              </p>
+            ) : null}
+
             <Select
               value={addValue}
               onChange={addItem}
               placeholder="Add Item"
               aria-label="Add Item"
-              disabled={addable.length === 0}
+              disabled={saving || addable.length === 0}
               options={[
                 { value: "", label: "Add Item" },
                 ...addable.map((item) => ({
@@ -380,14 +473,23 @@ export function EditDistributorOrderModal({
       <ConfirmDialog
         open={confirmCancel}
         title="Cancel Order"
-        message="Are you sure you want to cancel this order?"
+        message={`Cancel the ${draft?.distributor ?? "distributor"} order? It will be removed from In Progress and cannot be edited again.`}
         confirmLabel="Cancel Order"
+        cancelLabel="Keep Order"
         confirmVariant="danger"
         onClose={() => setConfirmCancel(false)}
-        onConfirm={async () => {
-          await onCancelOrder();
-          setConfirmCancel(false);
-        }}
+        onConfirm={onCancelOrder}
+      />
+
+      <ConfirmDialog
+        open={confirmDiscard}
+        title="Discard Changes"
+        message="You have unsaved changes to this order. Discard them?"
+        confirmLabel="Discard"
+        cancelLabel="Keep Editing"
+        confirmVariant="danger"
+        onClose={() => setConfirmDiscard(false)}
+        onConfirm={onClose}
       />
     </>
   );

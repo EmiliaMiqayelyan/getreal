@@ -121,6 +121,7 @@ import {
   WEDNESDAY_WEEKDAYS,
 } from "@/utils/deliveryCalendar";
 import { isUuid } from "@/utils/entityIds";
+import { formatUsd } from "@/utils/itemPricing";
 import { toOrderDeliveryDateIso } from "@/utils/manualOrder";
 
 const LINK = "text-[13px] font-medium text-[#3B7DC4] hover:underline";
@@ -137,10 +138,7 @@ const PREVIEW_COLUMNS =
 type View = "list" | "orderList" | "review" | "manual";
 type Tab = "Orders" | "Delivered";
 
-function money(value: number) {
-  if (Number.isInteger(value)) return `$${value}`;
-  return `$${value.toFixed(2).replace(/0$/, "").replace(/\.$/, "")}`;
-}
+const money = formatUsd;
 
 function stockWithCase(
   inStock: number | null | undefined,
@@ -1005,7 +1003,20 @@ export default function ProductOrdersPage() {
           products,
           items,
         );
-        if (!saved) return;
+        if (!saved) {
+          // A merged row saves several orders one by one. If a later one
+          // failed, earlier ones already changed, so reload what the server has.
+          if (members.length > 1) {
+            void fetchDistributorOrders(true)
+              .then((snapshot) => {
+                if (!snapshot) return;
+                setDemandOrders(snapshot.demand);
+                setInProgress(snapshot.inProgress);
+              })
+              .catch(() => undefined);
+          }
+          return;
+        }
         try {
           const snapshot = await fetchDistributorOrders(true);
           if (snapshot) {

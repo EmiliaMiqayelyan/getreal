@@ -23,6 +23,12 @@ export function formatMoneyInput(value: number) {
   return value % 1 === 0 ? String(value) : value.toFixed(2);
 }
 
+/** Display price: `$8` for whole dollars, `$1.50` otherwise. */
+export function formatUsd(value: number) {
+  const safe = Number.isFinite(value) ? Math.round(value * 100) / 100 : 0;
+  return Number.isInteger(safe) ? `$${safe}` : `$${safe.toFixed(2)}`;
+}
+
 export function formatCalculatedMoney(value: number) {
   if (!Number.isFinite(value) || value <= 0) return "0.00";
   return value.toFixed(2);

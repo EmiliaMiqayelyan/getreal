@@ -13,6 +13,7 @@ import type { ManualLine, ManualOrderDraft } from "@/types/distributorOrder";
 import { cn } from "@/utils/cn";
 import { formatCaseBesideStock } from "@/utils/distributorOrdersPage";
 import { formatClock } from "@/utils/format";
+import { formatUsd } from "@/utils/itemPricing";
 import {
   createManualLines,
   deliveryTimesForDate,
@@ -32,10 +33,7 @@ type CreateManualOrderFlowProps = {
   onCreated: (draft: ManualOrderDraft) => void | Promise<void>;
 };
 
-function money(value: number) {
-  if (Number.isInteger(value)) return `$${value}`;
-  return `$${value.toFixed(2).replace(/\.?0+$/, "")}`;
-}
+const money = formatUsd;
 
 function QtyStepper({
   value,

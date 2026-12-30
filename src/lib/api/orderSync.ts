@@ -306,6 +306,15 @@ export async function syncEditedDistributorOrder(
     );
     return false;
   }
+  // PATCH replaces the order's whole item list. Saving without a line would
+  // quietly drop it from the order, so stop and say which line is the problem.
+  if (skipped.length > 0) {
+    toastFromApi(
+      `Could not update order: no matching product for sale for ${skipped.join(", ")}. Remove ${skipped.length === 1 ? "it" : "them"} or add a product for sale first.`,
+      "error",
+    );
+    return false;
+  }
 
   const targets = members
     .map((order) => ({ order, id: memberOrderId(order) }))
@@ -324,7 +333,6 @@ export async function syncEditedDistributorOrder(
       payloads,
       draft.deliveryDateIso,
     );
-    if (updated) warnSkippedLines(skipped);
     return Boolean(updated);
   }
 
@@ -360,20 +368,23 @@ export async function syncEditedDistributorOrder(
     grouped.get(owner)?.push(payload);
   }
 
+  // Save the orders that keep items first. Cancel emptied members only after
+  // every edit succeeds, so a failed edit never leaves lines cancelled.
+  const toEdit = targets.filter(({ id }) => (grouped.get(id) ?? []).length > 0);
+  const toCancel = targets.filter(
+    ({ id }) => (grouped.get(id) ?? []).length === 0,
+  );
   try {
-    for (const { id } of targets) {
-      const items = grouped.get(id) ?? [];
-      if (items.length === 0) {
-        await ordersApi.updateStatus(id, "cancelled");
-        continue;
-      }
+    for (const { id } of toEdit) {
       const updated = await ordersApi.edit(id, {
-        items,
+        items: grouped.get(id) ?? [],
         deliveryDate: editDeliveryDate(draft.deliveryDateIso),
       });
       if (!updated) return false;
     }
-    warnSkippedLines(skipped);
+    for (const { id } of toCancel) {
+      await ordersApi.updateStatus(id, "cancelled");
+    }
     return true;
   } catch (error) {
     toastFromApi(
