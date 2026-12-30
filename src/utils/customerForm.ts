@@ -1,8 +1,7 @@
 import { formatPhoneValue, parseAddressParts } from "@/utils/format";
 import type { AdminCustomer } from "@/types/admin";
 
-const ZIP_CODE = /^\d{5}(?:-\d{4})?$/;
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const ZIP_CODE = /^\d{5}(?:-\d{4})?$/;
 
 export type CustomerFormValues = {
   firstName: string;
@@ -32,6 +31,7 @@ export type CustomerFormErrors = {
   phone?: string;
   state?: string;
   zip?: string;
+  secondStreet?: string;
   secondState?: string;
   secondZip?: string;
 };
@@ -71,13 +71,9 @@ export function validateCustomerForm(
   const errors: CustomerFormErrors = {};
   const firstName = input.firstName.trim();
   const lastName = input.lastName.trim();
-  const email = input.email.trim();
 
+  // Email is read-only in the edit form and is not sent, so it is not checked.
   if (!firstName) errors.firstName = "First name is required.";
-  if (!email) errors.email = "Email is required.";
-  else if (!EMAIL_PATTERN.test(email)) {
-    errors.email = "Enter a valid email address.";
-  }
 
   const fullName = [firstName, lastName].filter(Boolean).join(" ");
   if (fullName && fullName.length < 2) {
@@ -101,6 +97,23 @@ export function validateCustomerForm(
 
   if (input.secondZip.trim() && !ZIP_CODE.test(input.secondZip.trim())) {
     errors.secondZip = "Enter a valid ZIP code.";
+  }
+
+  // A second address is optional, but a partial one cannot be delivered to.
+  const secondStarted = [
+    input.secondStreet,
+    input.secondApt,
+    input.secondCity,
+    input.secondState,
+    input.secondZip,
+  ].some((value) => value.trim());
+  if (secondStarted) {
+    if (!input.secondStreet.trim()) {
+      errors.secondStreet = "Add a street address or clear the second address.";
+    }
+    if (!input.secondZip.trim()) {
+      errors.secondZip = "Add a ZIP code or clear the second address.";
+    }
   }
 
   return errors;

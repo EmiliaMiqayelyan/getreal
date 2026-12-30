@@ -42,4 +42,6 @@ export type PushNotification = {
   appDialogHeadline: string;
   appDialogBody: string;
   appDialogCoverUrl: string;
+  /** Target zip code; empty means every zip code. */
+  zipCode: string;
 };

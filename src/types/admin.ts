@@ -82,6 +82,8 @@ export type AdminCustomerOrder = {
   orderedAt?: string;
   returnedBottles?: number;
   bottleCreditApplied?: number;
+  /** Credit earned from bottles returned with this order, in dollars. */
+  bottleCreditEarned?: number;
 };
 
 export type AdminCustomer = {
@@ -115,6 +117,12 @@ export type AdminCustomer = {
   secondZip?: string;
   secondDeliveryDay?: string;
   secondDeliveryDayOverride?: string;
+  /**
+   * Whether the API record carries second-address / delivery-day override
+   * fields. Undefined means unknown (e.g. demo data), treated as supported.
+   */
+  supportsSecondAddress?: boolean;
+  supportsDeliveryDayOverride?: boolean;
   flagged?: boolean;
   zip?: string;
   orders: AdminCustomerOrder[];

@@ -31,6 +31,7 @@ import {
   mapApiNotificationRule,
   notificationRulesApi,
   uploadImage,
+  zipCodesApi,
 } from "@/lib/api";
 import type {
   ApiNotificationIcon,
@@ -119,6 +120,8 @@ type Draft = {
   appDialogHeadline: string;
   appDialogBody: string;
   appDialogCoverUrl: string;
+  /** "" means all zip codes. */
+  zipCode: string;
 };
 
 function emptyDraft(): Draft {
@@ -143,6 +146,7 @@ function emptyDraft(): Draft {
     appDialogHeadline: "",
     appDialogBody: "",
     appDialogCoverUrl: "",
+    zipCode: "",
   };
 }
 
@@ -368,6 +372,7 @@ function draftFromNotification(
     appDialogHeadline: item.appDialogHeadline,
     appDialogBody: item.appDialogBody,
     appDialogCoverUrl: item.appDialogCoverUrl,
+    zipCode: item.zipCode,
   };
 }
 
@@ -378,6 +383,23 @@ function appDialogPayload(draft: Draft) {
     appDialogBody: draft.appDialogBody.trim() || null,
     appDialogCoverUrl: draft.appDialogCoverUrl.trim() || null,
   };
+}
+
+/**
+ * The notification-rule endpoints do not accept a zip code yet. Until they do,
+ * the dropdown stays on "All zip codes" and nothing extra is sent. Flip this
+ * once the backend ships `zipCode` on notification rules.
+ */
+const ZIP_TARGETING_API_READY = false;
+
+const ALL_ZIP_CODES_OPTION: SelectOption = {
+  value: "",
+  label: "All zip codes",
+};
+
+function zipTargetPayload(draft: Draft): { zipCode?: string | null } {
+  if (!ZIP_TARGETING_API_READY) return {};
+  return { zipCode: draft.zipCode.trim() || null };
 }
 
 function dialogFieldsReady(draft: Draft): boolean {
@@ -667,6 +689,9 @@ export default function PushNotificationsPage() {
     ApiNotificationTrigger[]
   >([]);
   const [iconCatalog, setIconCatalog] = useState<ApiNotificationIcon[]>([]);
+  const [zipOptions, setZipOptions] = useState<SelectOption[]>([
+    ALL_ZIP_CODES_OPTION,
+  ]);
   const [loading, setLoading] = useState(apiConfigured);
   const rulesLoadRef = useRef(0);
   const editRequestRef = useRef(0);
@@ -764,6 +789,31 @@ export default function PushNotificationsPage() {
       cancelled = true;
     };
   }, [apiConfigured, notifyApiError]);
+
+  useEffect(() => {
+    if (!apiConfigured || !modalOpen) return;
+    const controller = new AbortController();
+    zipCodesApi
+      .list({ signal: controller.signal })
+      .then((zips) => {
+        const codes = Array.from(
+          new Set(zips.map((zip) => zip.zipCode?.trim()).filter(Boolean)),
+        ).sort();
+        setZipOptions([
+          ALL_ZIP_CODES_OPTION,
+          ...codes.map((code) => ({
+            value: code,
+            label: code,
+            disabled: !ZIP_TARGETING_API_READY,
+          })),
+        ]);
+      })
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        notifyApiError(error, "Failed to load zip codes.");
+      });
+    return () => controller.abort();
+  }, [apiConfigured, modalOpen, notifyApiError]);
 
   useEffect(() => {
     if (!modalOpen || !triggerCatalog.length) return;
@@ -975,6 +1025,7 @@ export default function PushNotificationsPage() {
       const dialog = {
         ...appDialogPayload(draft),
         appDialogCoverUrl: coverUrl || null,
+        ...zipTargetPayload(draft),
       };
 
       let saved: ApiNotificationRule;
@@ -1713,6 +1764,25 @@ export default function PushNotificationsPage() {
                 <p className="mt-2 text-[12px] text-[#E25B5B]">{coverError}</p>
               ) : null}
             </div>
+          </div>
+
+          <div className="border-t border-[#00000014] pt-5">
+            <p className={FIELD_LABEL}>Zip Code</p>
+            <Select
+              value={ZIP_TARGETING_API_READY ? draft.zipCode : ""}
+              onChange={(zipCode) =>
+                editDraft((current) => ({ ...current, zipCode }))
+              }
+              aria-label="Zip code"
+              options={zipOptions}
+              size="md"
+            />
+            {ZIP_TARGETING_API_READY ? null : (
+              <p className="mt-1 text-[12px] text-[#8A8A8A]">
+                Sends to all zip codes. Choosing one zip code needs API support,
+                which is not live yet.
+              </p>
+            )}
           </div>
         </div>
       </Modal>

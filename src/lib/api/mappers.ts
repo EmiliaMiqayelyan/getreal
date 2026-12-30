@@ -293,6 +293,9 @@ export function mapApiUserToAdminCustomer(
     secondDeliveryDay: user.secondDeliveryDay?.trim() || undefined,
     secondDeliveryDayOverride:
       user.secondDeliveryDayOverride?.trim() || undefined,
+    // The server sends these keys (null when empty) only once it stores them.
+    supportsSecondAddress: "secondAddress" in user || "secondZipCode" in user,
+    supportsDeliveryDayOverride: "deliveryDayOverride" in user,
     orders: [],
   };
 }
@@ -1110,6 +1113,7 @@ export function mapApiNotificationRule(
     appDialogHeadline: ruleText(rule, "appDialogHeadline"),
     appDialogBody: ruleText(rule, "appDialogBody"),
     appDialogCoverUrl: ruleText(rule, "appDialogCoverUrl"),
+    zipCode: ruleText(rule, "zipCode"),
   };
 }
 

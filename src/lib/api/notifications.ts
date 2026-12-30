@@ -24,6 +24,8 @@ export type NotificationRulePayload = {
   appDialogHeadline?: string | null;
   appDialogBody?: string | null;
   appDialogCoverUrl?: string | null;
+  /** Target zip code; null sends to every zip code. Not accepted by the API yet. */
+  zipCode?: string | null;
   action?: string;
   httpMethod?: string;
   /** Keeps trigger rules from being rewritten as one-time schedules on update. */
@@ -44,6 +46,8 @@ export type OneTimeNotificationPayload = {
   appDialogHeadline?: string | null;
   appDialogBody?: string | null;
   appDialogCoverUrl?: string | null;
+  /** Target zip code; null sends to every zip code. Not accepted by the API yet. */
+  zipCode?: string | null;
 };
 
 /** Weekly recurring schedule — weekday 0=Sunday … 6=Saturday, time in America/New_York. */
@@ -58,6 +62,8 @@ export type RecurringNotificationPayload = {
   appDialogHeadline?: string | null;
   appDialogBody?: string | null;
   appDialogCoverUrl?: string | null;
+  /** Target zip code; null sends to every zip code. Not accepted by the API yet. */
+  zipCode?: string | null;
   mode: "weekly";
   isRepeatable: true;
 };
@@ -77,6 +83,8 @@ export type UpdateNotificationRulePayload = Partial<NotificationRulePayload> & {
   appDialogHeadline?: string | null;
   appDialogBody?: string | null;
   appDialogCoverUrl?: string | null;
+  /** Target zip code; null sends to every zip code. Not accepted by the API yet. */
+  zipCode?: string | null;
 };
 
 export type ApiNotificationTrigger = {

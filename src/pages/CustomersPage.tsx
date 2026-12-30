@@ -265,6 +265,9 @@ function mapApiOrderToCustomerOrder(
     bottleCreditApplied: centsToDollars(
       order.bottleCreditAppliedCents ?? order.bottle_credit_applied_cents ?? 0,
     ),
+    bottleCreditEarned: readCreditCents(
+      order.bottleCreditGrantedCents ?? order.bottle_credit_granted_cents,
+    ),
     paymentStatus: readPaymentStatus(order),
     status: mapOrderStatus(order.status),
     items: mapOrderItems(order),
@@ -296,7 +299,16 @@ function applyOrderDetail(
     returnedBottles: mapped.returnedBottles ?? fallback.returnedBottles,
     bottleCreditApplied:
       mapped.bottleCreditApplied ?? fallback.bottleCreditApplied,
+    bottleCreditEarned:
+      mapped.bottleCreditEarned ?? fallback.bottleCreditEarned,
   };
+}
+
+/** Cents → dollars, keeping "not sent by the API" as undefined. */
+function readCreditCents(cents: number | null | undefined) {
+  return typeof cents === "number" && Number.isFinite(cents)
+    ? centsToDollars(cents)
+    : undefined;
 }
 
 function currency(value: number) {
@@ -304,6 +316,12 @@ function currency(value: number) {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
+}
+
+/** Bottle credits read as "$15" / "$4.50"; no credit reads as "—". */
+function creditLabel(value?: number) {
+  if (!value || value <= 0) return "—";
+  return Number.isInteger(value) ? `$${value}` : currency(value);
 }
 
 function formatShortDate(iso: string) {
@@ -371,6 +389,7 @@ const CUSTOMER_EXPORT_HEADERS = [
   "Zip",
   "Orders",
   "Total",
+  "Credits",
   "Last Order",
   "Delivery Day",
 ] as const;
@@ -393,6 +412,7 @@ function downloadCustomersCsv(customers: AdminCustomer[], filename: string) {
         address.zip || customer.zip || "—",
         String(customer.orderQuantity),
         currency(customer.lifetimeTotal),
+        creditLabel(customer.bottleCredit),
         formatShortDate(customer.lastOrderedDate),
         dayAbbrev(customer.deliveryDay),
       ];
@@ -433,11 +453,11 @@ type SelectedOrder = {
 };
 
 const ORDER_ROW =
-  "grid grid-cols-[148px_120px_112px_128px_minmax(24px,1fr)_84px_52px] items-center gap-x-6 px-4";
+  "grid grid-cols-[148px_120px_112px_128px_minmax(24px,1fr)_84px_104px_52px] items-center gap-x-6 px-4";
 const EDIT_LINK =
   "cursor-pointer text-[13px] font-semibold text-[#2165D4] hover:underline";
 const GRID_ARROW =
-  "grid grid-cols-[28px_96px_minmax(0,1.1fr)_minmax(0,1.3fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_40px_72px_76px_88px_48px] items-center gap-x-3 px-4";
+  "grid grid-cols-[28px_96px_minmax(0,1.1fr)_minmax(0,1.3fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_40px_72px_56px_76px_88px_48px] items-center gap-x-3 px-4";
 
 function mergeCustomerProfile(
   current: AdminCustomer,
@@ -471,6 +491,8 @@ function mergeCustomerProfile(
     secondDeliveryDayOverride:
       mapped.secondDeliveryDayOverride ?? current.secondDeliveryDayOverride,
     recordId: mapped.recordId ?? current.recordId,
+    supportsSecondAddress: mapped.supportsSecondAddress,
+    supportsDeliveryDayOverride: mapped.supportsDeliveryDayOverride,
   };
 }
 
@@ -905,6 +927,7 @@ function CustomerOrdersPanel({
             <div>Status</div>
             <div aria-hidden />
             <div>Total</div>
+            <div className="whitespace-nowrap">Credits Earned</div>
             <div className="text-right">View</div>
           </div>
           {customer.orders.map((order) => {
@@ -951,6 +974,9 @@ function CustomerOrdersPanel({
                 <div aria-hidden />
                 <div className="font-semibold">
                   {currency(order.orderPrice)}
+                </div>
+                <div className="font-semibold">
+                  {creditLabel(order.bottleCreditEarned)}
                 </div>
                 <div className="text-right text-[13px] font-medium text-[#155DFC]">
                   View
@@ -1117,6 +1143,7 @@ function CustomerTable({
               <div className="min-w-0 whitespace-nowrap">Address</div>
               <div className="min-w-0 whitespace-nowrap">Orders</div>
               <div className="min-w-0 whitespace-nowrap">Total</div>
+              <div className="min-w-0 whitespace-nowrap">Credits</div>
               <div className="min-w-0 whitespace-nowrap">Last Order</div>
               <div className="min-w-0 whitespace-nowrap">Delivery Day</div>
               <div className="min-w-0" />
@@ -1197,11 +1224,9 @@ function CustomerTable({
                     </div>
                     <div className="text-[13px] font-semibold text-[#111118]">
                       {currency(customer.lifetimeTotal)}
-                      {customer.bottleCredit ? (
-                        <div className="text-[11px] font-medium text-[#1C5752]">
-                          {currency(customer.bottleCredit)} credit
-                        </div>
-                      ) : null}
+                    </div>
+                    <div className="text-[13px] font-semibold text-[#111118]">
+                      {creditLabel(customer.bottleCredit)}
                     </div>
                     <div className="text-[13px] text-[#111118]">
                       {formatShortDate(customer.lastOrderedDate)}
@@ -1550,13 +1575,24 @@ export default function CustomersPage() {
         state: values.state,
         // Customer ZIP updates are checked against the delivery list.
         ...(values.zip !== previous.zip.trim() ? { zipCode: values.zip } : {}),
-        secondAddress: values.secondStreet,
-        secondAptUnit: values.secondApt,
-        secondCity: values.secondCity,
-        secondState: values.secondState,
-        secondZipCode: values.secondZip,
-        deliveryDayOverride: values.deliveryDayOverride || null,
-        secondDeliveryDayOverride: values.secondDeliveryDayOverride || null,
+        // Only send fields the server stores; it silently drops unknown keys.
+        // Empty second-address fields clear the value on the server.
+        ...(snapshot.supportsSecondAddress !== false
+          ? {
+              secondAddress: values.secondStreet || null,
+              secondAptUnit: values.secondApt || null,
+              secondCity: values.secondCity || null,
+              secondState: values.secondState || null,
+              secondZipCode: values.secondZip || null,
+            }
+          : {}),
+        ...(snapshot.supportsDeliveryDayOverride !== false
+          ? {
+              deliveryDayOverride: values.deliveryDayOverride || null,
+              secondDeliveryDayOverride:
+                values.secondDeliveryDayOverride || null,
+            }
+          : {}),
       });
       const mapped = mergeCustomerProfile(
         nextCustomer,
